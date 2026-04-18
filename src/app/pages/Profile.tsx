@@ -1,0 +1,301 @@
+import { useState, useEffect } from 'react';
+import { User, Settings, Bell, Shield, HelpCircle, LogOut, ChevronRight } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { projectId } from '/utils/supabase/info';
+import { toast } from 'sonner';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog';
+import { Switch } from '../components/ui/switch';
+
+export function Profile() {
+  const { user, accessToken, signOut } = useAuth();
+  const [stats, setStats] = useState({ streak: 0, avgScore: 0, totalCheckIns: 0 });
+  const [loading, setLoading] = useState(true);
+  const [activeDialog, setActiveDialog] = useState<string | null>(null);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('theme') === 'dark' || 
+        (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme', 'light');
+    }
+  }, [isDarkMode]);
+
+  useEffect(() => {
+    if (accessToken) {
+      fetchProfile();
+    }
+  }, [accessToken]);
+
+  const fetchProfile = async () => {
+    try {
+      const response = await fetch(
+        `https://${projectId}.supabase.co/functions/v1/make-server-f6d2364a/profile`,
+        {
+          headers: {
+            'Authorization': `Bearer ${accessToken}`
+          }
+        }
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+        setStats(data.stats);
+      }
+    } catch (error) {
+      console.error('Failed to fetch profile:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      toast.success('Signed out successfully');
+    } catch (error) {
+      toast.error('Failed to sign out');
+    }
+  };
+
+  const menuItems = [
+    { icon: Settings, label: 'Settings', description: 'App preferences', dialog: 'settings' },
+    { icon: Bell, label: 'Notifications', description: 'Manage alerts', dialog: 'notifications' },
+    { icon: Shield, label: 'Privacy', description: 'Data & security', dialog: 'privacy' },
+    { icon: HelpCircle, label: 'Help & Support', description: 'Get assistance', dialog: 'help' },
+  ];
+
+  return (
+    <>
+      <div className="min-h-screen pb-20 px-4 pt-6 max-w-md mx-auto">
+        {/* Header */}
+        <div className="mb-6">
+          <h1 className="text-2xl mb-2">Profile</h1>
+          <p className="text-sm text-muted-foreground">Manage your account</p>
+        </div>
+
+        {/* User Info */}
+        <div className="bg-card rounded-3xl p-6 shadow-sm mb-6">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
+              <User className="w-10 h-10 text-primary" />
+            </div>
+            <div className="flex-1">
+              <h2 className="text-xl mb-1">{user?.name || 'Welcome Back'}</h2>
+              <p className="text-sm text-muted-foreground">{user?.email}</p>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-3 gap-4 pt-4 border-t border-border">
+            <div className="text-center">
+              <div className="text-2xl font-light mb-1">
+                {loading ? '...' : stats.streak}
+              </div>
+              <p className="text-xs text-muted-foreground">Day Streak</p>
+            </div>
+            <div className="text-center">
+              <div className="text-2xl font-light mb-1">
+                {loading ? '...' : stats.avgScore}
+              </div>
+              <p className="text-xs text-muted-foreground">Avg Score</p>
+            </div>
+            <div className="text-center">
+              <div className="text-2xl font-light mb-1">
+                {loading ? '...' : stats.totalCheckIns}
+              </div>
+              <p className="text-xs text-muted-foreground">Check-ins</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Menu Items */}
+        <div className="bg-card rounded-3xl shadow-sm overflow-hidden mb-4">
+          {menuItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.label}
+                onClick={() => setActiveDialog(item.dialog)}
+                className="w-full flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors border-b border-border last:border-0"
+              >
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                  <Icon className="w-5 h-5 text-primary" />
+                </div>
+                <div className="flex-1 text-left">
+                  <div className="font-medium">{item.label}</div>
+                  <p className="text-xs text-muted-foreground">{item.description}</p>
+                </div>
+                <ChevronRight className="w-5 h-5 text-muted-foreground" />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Smartwatch Info */}
+        <div className="bg-card rounded-3xl p-6 shadow-sm mb-4">
+          <h3 className="mb-3">Connected Device</h3>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium">Smartwatch</p>
+              <p className="text-sm text-muted-foreground">Manual input enabled</p>
+            </div>
+            <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
+          </div>
+        </div>
+
+        {/* Logout Button */}
+        <button 
+          onClick={handleSignOut}
+          className="w-full bg-destructive/10 text-destructive rounded-2xl p-4 flex items-center justify-center gap-2 hover:bg-destructive/20 transition-colors"
+        >
+          <LogOut className="w-5 h-5" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+
+      {/* Settings Dialog */}
+      <Dialog open={activeDialog === 'settings'} onOpenChange={() => setActiveDialog(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Settings</DialogTitle>
+            <DialogDescription>Customize your app preferences</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Dark Mode</p>
+                <p className="text-sm text-muted-foreground">Toggle dark theme</p>
+              </div>
+              <Switch checked={isDarkMode} onCheckedChange={setIsDarkMode} />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Auto-sync</p>
+                <p className="text-sm text-muted-foreground">Sync data automatically</p>
+              </div>
+              <Switch defaultChecked />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Sound Effects</p>
+                <p className="text-sm text-muted-foreground">Play notification sounds</p>
+              </div>
+              <Switch />
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Notifications Dialog */}
+      <Dialog open={activeDialog === 'notifications'} onOpenChange={() => setActiveDialog(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Notifications</DialogTitle>
+            <DialogDescription>Manage your notification preferences</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Daily Reminders</p>
+                <p className="text-sm text-muted-foreground">Mood check-in reminders</p>
+              </div>
+              <Switch defaultChecked />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Heart Rate Alerts</p>
+                <p className="text-sm text-muted-foreground">Unusual heart rate notifications</p>
+              </div>
+              <Switch defaultChecked />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Wellness Tips</p>
+                <p className="text-sm text-muted-foreground">Helpful wellness suggestions</p>
+              </div>
+              <Switch />
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Privacy Dialog */}
+      <Dialog open={activeDialog === 'privacy'} onOpenChange={() => setActiveDialog(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Privacy & Security</DialogTitle>
+            <DialogDescription>Your data privacy settings</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div>
+              <p className="font-medium mb-2">Data Storage</p>
+              <p className="text-sm text-muted-foreground mb-3">
+                Your health data is securely stored and encrypted. Only you have access to your information.
+              </p>
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Share Analytics</p>
+                <p className="text-sm text-muted-foreground">Help improve the app</p>
+              </div>
+              <Switch />
+            </div>
+            <div className="pt-2">
+              <button className="text-sm text-primary hover:underline">
+                View Privacy Policy
+              </button>
+            </div>
+            <div>
+              <button className="text-sm text-destructive hover:underline">
+                Delete My Data
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Help & Support Dialog */}
+      <Dialog open={activeDialog === 'help'} onOpenChange={() => setActiveDialog(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Help & Support</DialogTitle>
+            <DialogDescription>Get help when you need it</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div>
+              <p className="font-medium mb-2">📚 Resources</p>
+              <div className="space-y-2">
+                <button className="w-full text-left p-3 rounded-lg hover:bg-muted/50 transition-colors">
+                  <p className="font-medium text-sm">Getting Started Guide</p>
+                  <p className="text-xs text-muted-foreground">Learn how to use MindCare AI</p>
+                </button>
+                <button className="w-full text-left p-3 rounded-lg hover:bg-muted/50 transition-colors">
+                  <p className="font-medium text-sm">FAQ</p>
+                  <p className="text-xs text-muted-foreground">Frequently asked questions</p>
+                </button>
+              </div>
+            </div>
+            <div>
+              <p className="font-medium mb-2">💬 Contact Us</p>
+              <button className="w-full text-left p-3 rounded-lg hover:bg-muted/50 transition-colors">
+                <p className="font-medium text-sm">Email Support</p>
+                <p className="text-xs text-muted-foreground">support@mindcare.app</p>
+              </button>
+            </div>
+            <div className="pt-2 text-center">
+              <p className="text-xs text-muted-foreground">Version 1.0.0</p>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
