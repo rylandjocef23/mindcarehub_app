@@ -3,15 +3,14 @@ import { getAnalytics } from "firebase/analytics";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "firebase/auth";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyDWZnwXNc16xO85W_FumRwGTaTCLMLLVlM",
-  authDomain: "login-mindcare.firebaseapp.com",
-  projectId: "login-mindcare",
-  storageBucket: "login-mindcare.firebasestorage.app",
-  messagingSenderId: "918990693388",
-  appId: "1:918990693388:web:bc34c4ea74a0041389fa29",
-  measurementId: "G-XBPF9SQVZR"
+  apiKey: "AIzaSyCvFNFUxViz407JcEQgLQ6TO4AkTmINLbA",
+  authDomain: "mindcare-c34c2.firebaseapp.com",
+  projectId: "mindcare-c34c2",
+  storageBucket: "mindcare-c34c2.firebasestorage.app",
+  messagingSenderId: "1089155578802",
+  appId: "1:1089155578802:web:efe8214a59eb0c81cbc2ab",
+  measurementId: "G-545SH643P8"
 };
-
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const analytics = getAnalytics(app);

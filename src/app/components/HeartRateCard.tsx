@@ -1,23 +1,30 @@
 import { useState, useEffect, useRef } from 'react';
-import { Heart, Bluetooth, BluetoothConnected, Watch, Edit3 } from 'lucide-react';
+import { Heart, Bluetooth, BluetoothConnected, Watch, Activity } from 'lucide-react';
 import { LineChart, Line, ResponsiveContainer, YAxis } from 'recharts';
 import { BluetoothDeviceScanner } from './BluetoothDeviceScanner';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
+import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { projectId } from '/utils/supabase/info';
 
 export function HeartRateCard() {
   const { accessToken } = useAuth();
-  const [heartRate, setHeartRate] = useState<number | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
+  const [heartRate, setHeartRate] = useState<number | null>(() => {
+    const saved = localStorage.getItem('mindcare_today_hr');
+    return saved && saved !== '0' ? parseInt(saved, 10) : null;
+  });
+  const [isConnected, setIsConnected] = useState(() => !!localStorage.getItem('connected_device'));
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [chartData, setChartData] = useState<Array<{ id: number; value: number }>>([]);
-  const [deviceName, setDeviceName] = useState<string>('');
+  const [deviceName, setDeviceName] = useState<string>(() => localStorage.getItem('connected_device') || '');
   const [bluetoothDevice, setBluetoothDevice] = useState<BluetoothDevice | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [isRealDevice, setIsRealDevice] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<'demo' | 'real-simulated' | 'real-active' | 'manual'>('demo');
-  const [isManualInput, setIsManualInput] = useState(false);
-  const [manualHR, setManualHR] = useState('');
+  const [connectionStatus, setConnectionStatus] = useState<'demo' | 'real-simulated' | 'real-active' | 'manual'>(() => {
+    return localStorage.getItem('connected_device') ? 'real-simulated' : 'demo';
+  });
+  const [showBpmDialog, setShowBpmDialog] = useState(false);
+  const [bpmInput, setBpmInput] = useState('');
   const chartIdCounter = useRef(0);
 
   // Save heart rate to backend whenever it changes
@@ -75,6 +82,7 @@ export function HeartRateCard() {
 
   const handleDeviceConnect = async (device: BluetoothDevice) => {
     setDeviceName(device.name || 'Unknown Device');
+    localStorage.setItem('connected_device', device.name || 'Smartwatch');
     setBluetoothDevice(device);
     setIsDemoMode(false);
     setIsRealDevice(true);
@@ -244,11 +252,21 @@ export function HeartRateCard() {
     if (bluetoothDevice?.gatt?.connected) {
       bluetoothDevice.gatt.disconnect();
     }
+    localStorage.removeItem('connected_device');
     setIsConnected(false);
     setDeviceName('');
     setBluetoothDevice(null);
-    setHeartRate(null);
+    
+    // Only save to local storage if it was a real live reading or manual entry
+    if (heartRate && connectionStatus !== 'demo' && connectionStatus !== 'real-simulated') {
+      localStorage.setItem('mindcare_today_hr', heartRate.toString());
+    }
+    
+    // Revert the display back to the actual saved account data (or clear it)
+    const saved = localStorage.getItem('mindcare_today_hr');
+    setHeartRate(saved && saved !== '0' ? parseInt(saved, 10) : null);
     setChartData([]);
+    
     setIsDemoMode(false);
     setIsRealDevice(false);
     setConnectionStatus('demo');
@@ -290,33 +308,22 @@ export function HeartRateCard() {
     }
   };
 
-  const handleManualInput = () => {
-    setIsManualInput(!isManualInput);
-    if (!isManualInput) {
-      setManualHR('');
-    }
-  };
-
-  const handleManualHRChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setManualHR(e.target.value);
-  };
-
-  const handleManualHRSubmit = () => {
-    const parsedHR = parseInt(manualHR, 10);
-    if (!isNaN(parsedHR) && parsedHR >= 30 && parsedHR <= 250) {
-      setHeartRate(parsedHR);
+  const handleManualBpmSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const bpm = parseInt(bpmInput);
+    if (bpm >= 30 && bpm <= 250) {
+      localStorage.setItem('mindcare_today_hr', bpm.toString());
+      setHeartRate(bpm);
       setChartData(prev => {
         chartIdCounter.current += 1;
-        const newPoint = { id: chartIdCounter.current, value: parsedHR };
-        return [...prev, newPoint].slice(-20);
+        return [...prev, { id: chartIdCounter.current, value: bpm }].slice(-20);
       });
-      setConnectionStatus('manual');
-      setIsConnected(true);
-      setDeviceName('Manual Entry');
-      setManualHR('');
-      saveHeartRate(parsedHR);
+      setShowBpmDialog(false);
+      setBpmInput('');
+      toast.success('Smartwatch BPM synced successfully!');
+      saveHeartRate(bpm);
     } else {
-      alert('Please enter a valid heart rate between 30 and 250 BPM.');
+      toast.error('Please enter a valid heart rate between 30 and 250 BPM.');
     }
   };
 
@@ -338,23 +345,32 @@ export function HeartRateCard() {
           )}
         </div>
 
-        {!isConnected ? (
+        {!isConnected && !heartRate ? (
           <div className="text-center py-8">
             <div className="text-6xl font-light text-muted-foreground mb-2">--</div>
             <p className="text-sm text-muted-foreground mb-6">BPM</p>
             
-            <button
-              onClick={() => setIsScannerOpen(true)}
-              className="w-full bg-primary text-primary-foreground py-3 px-6 rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-            >
-              <Bluetooth className="w-5 h-5" />
-              Connect Smartwatch
-            </button>
+            <div className="flex flex-col sm:flex-row gap-3 w-full">
+              <button
+                onClick={() => setIsScannerOpen(true)}
+                className="flex-1 bg-primary text-primary-foreground py-3 px-4 rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2 text-sm font-medium"
+              >
+                <Bluetooth className="w-5 h-5" />
+                Connect Watch
+              </button>
+              <button
+                onClick={() => setShowBpmDialog(true)}
+                className="flex-1 bg-muted/30 border border-border py-3 px-4 rounded-xl hover:bg-muted/50 transition-colors flex items-center justify-center gap-2 text-sm font-medium"
+              >
+                <Activity className="w-5 h-5 text-red-500" />
+                Submit BPM
+              </button>
+            </div>
           </div>
         ) : (
           <div>
             {/* Device Info */}
-            {deviceName && (
+            {isConnected && deviceName && (
               <div className="flex items-center gap-3 mb-4 p-3 bg-primary/5 rounded-xl">
                 <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                   <Watch className="w-5 h-5 text-primary" />
@@ -369,12 +385,20 @@ export function HeartRateCard() {
             )}
 
             {/* Proprietary Protocol Info for Real Device with Simulated Data */}
-            {connectionStatus === 'real-simulated' && (
+            {isConnected && connectionStatus === 'real-simulated' && (
               <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
                 <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
                   <strong>ℹ️ Connected to real device!</strong> Your watch uses a proprietary protocol. 
                   Data is simulated because standard Bluetooth Heart Rate Profile is not supported.
                 </p>
+              </div>
+            )}
+
+            {!isConnected && heartRate && (
+              <div className="flex items-center justify-center mb-4 mt-2">
+                <span className="text-xs px-3 py-1 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20 font-medium">
+                  Last Synced BPM
+                </span>
               </div>
             )}
 
@@ -403,46 +427,34 @@ export function HeartRateCard() {
               </div>
             )}
 
-            <button
-              onClick={handleDisconnect}
-              className="w-full bg-muted text-muted-foreground py-2 px-4 rounded-lg text-sm hover:bg-muted/80 transition-colors"
-            >
-              Disconnect
-            </button>
-          </div>
-        )}
-
-        {/* Manual Input Section */}
-        {isManualInput && (
-          <div className="mt-4">
-            <div className="flex items-center gap-2">
-              <Edit3 className="w-5 h-5 text-primary" />
-              <h4>Manual Heart Rate Input</h4>
-            </div>
-            <div className="flex items-center gap-2 mt-2">
-              <input
-                type="text"
-                value={manualHR}
-                onChange={handleManualHRChange}
-                className="w-20 px-2 py-1 border border-gray-300 rounded"
-                placeholder="BPM"
-              />
+            <div className="flex flex-col sm:flex-row gap-3 w-full">
+              {isConnected ? (
+                <button
+                  onClick={handleDisconnect}
+                  className="flex-1 bg-muted text-muted-foreground py-2 px-4 rounded-xl text-sm hover:bg-muted/80 transition-colors font-medium"
+                >
+                  Disconnect
+                </button>
+              ) : (
+                <button
+                  onClick={() => setIsScannerOpen(true)}
+                  className="flex-1 bg-primary/10 text-primary py-2 px-4 rounded-xl text-sm hover:bg-primary/20 transition-colors flex items-center justify-center gap-2 font-medium"
+                >
+                  <Bluetooth className="w-4 h-4" />
+                  Connect Watch
+                </button>
+              )}
               <button
-                onClick={handleManualHRSubmit}
-                className="bg-primary text-primary-foreground py-1 px-3 rounded"
+                onClick={() => setShowBpmDialog(true)}
+                className="flex-1 bg-muted/30 border border-border py-2 px-4 rounded-xl hover:bg-muted/50 transition-colors flex items-center justify-center gap-2 text-sm font-medium"
               >
-                Submit
+                <Activity className="w-4 h-4 text-red-500" />
+                Submit BPM
               </button>
             </div>
           </div>
         )}
 
-        <button
-          onClick={handleManualInput}
-          className="w-full bg-muted text-muted-foreground py-2 px-4 rounded-lg text-sm hover:bg-muted/80 transition-colors mt-4"
-        >
-          {isManualInput ? 'Cancel Manual Input' : 'Enter Heart Rate Manually'}
-        </button>
       </div>
 
       <BluetoothDeviceScanner
@@ -451,6 +463,36 @@ export function HeartRateCard() {
         onDeviceConnect={handleDeviceConnect}
         onDemoMode={handleDemoMode}
       />
+
+      {/* Manual BPM Dialog */}
+      <Dialog open={showBpmDialog} onOpenChange={setShowBpmDialog}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Manual BPM Sync</DialogTitle>
+            <DialogDescription>Enter your current heart rate from your smartwatch.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleManualBpmSubmit} className="space-y-4 py-4">
+            <div>
+              <label className="text-sm font-medium mb-2 block">Heart Rate (BPM)</label>
+              <input
+                type="number"
+                value={bpmInput}
+                onChange={(e) => setBpmInput(e.target.value)}
+                placeholder="e.g. 72"
+                className="w-full bg-background border border-border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+                autoFocus
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={!bpmInput}
+              className="w-full bg-primary text-primary-foreground py-3 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 font-medium"
+            >
+              Sync Heart Rate
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { User, Settings, Bell, Shield, HelpCircle, LogOut, ChevronRight } from 'lucide-react';
+import { User, Settings, Bell, Shield, HelpCircle, LogOut, ChevronRight, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { projectId } from '/utils/supabase/info';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ export function Profile() {
   const [stats, setStats] = useState({ streak: 0, avgScore: 0, totalCheckIns: 0 });
   const [loading, setLoading] = useState(true);
   const [activeDialog, setActiveDialog] = useState<string | null>(null);
+  const [connectedDevice, setConnectedDevice] = useState<string | null>(() => localStorage.getItem('connected_device'));
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('theme') === 'dark' || 
@@ -46,12 +47,35 @@ export function Profile() {
         }
       );
 
+      const localWellness = parseFloat(localStorage.getItem('mindcare_today_wellness') || '0');
+      const hasCheckedIn = localWellness > 0;
+
       if (response.ok) {
         const data = await response.json();
-        setStats(data.stats);
+        const baseStreak = data.stats?.streak || 0;
+        const baseAvg = data.stats?.avgScore || 0;
+        const baseCheckIns = data.stats?.totalCheckIns || 0;
+        
+        setStats({
+          streak: hasCheckedIn ? baseStreak + 1 : baseStreak,
+          avgScore: parseFloat((hasCheckedIn ? ((baseAvg * baseCheckIns) + localWellness) / (baseCheckIns + 1) : baseAvg).toFixed(1)),
+          totalCheckIns: hasCheckedIn ? baseCheckIns + 1 : baseCheckIns
+        });
+      } else {
+        throw new Error('API Response not ok');
       }
     } catch (error) {
       console.error('Failed to fetch profile:', error);
+      // Fallback to sync with local accurate Activity fallback data
+      const localWellness = parseFloat(localStorage.getItem('mindcare_today_wellness') || '0');
+      const fallbackStreak = parseInt(localStorage.getItem('mindcare_streak') || '0', 10);
+      const fallbackTotal = parseInt(localStorage.getItem('mindcare_total_checkins') || '0', 10);
+      
+      setStats({
+        streak: fallbackStreak,
+        avgScore: fallbackTotal > 0 && localWellness > 0 ? localWellness : 0,
+        totalCheckIns: fallbackTotal
+      });
     } finally {
       setLoading(false);
     }
@@ -75,90 +99,114 @@ export function Profile() {
 
   return (
     <>
-      <div className="min-h-screen pb-20 px-4 pt-6 max-w-md mx-auto">
+      <div className="min-h-screen pb-20 px-4 pt-6 max-w-5xl mx-auto">
         {/* Header */}
         <div className="mb-6">
           <h1 className="text-2xl mb-2">Profile</h1>
           <p className="text-sm text-muted-foreground">Manage your account</p>
         </div>
 
-        {/* User Info */}
-        <div className="bg-card rounded-3xl p-6 shadow-sm mb-6">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
-              <User className="w-10 h-10 text-primary" />
-            </div>
-            <div className="flex-1">
-              <h2 className="text-xl mb-1">{user?.name || 'Welcome Back'}</h2>
-              <p className="text-sm text-muted-foreground">{user?.email}</p>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-3 gap-4 pt-4 border-t border-border">
-            <div className="text-center">
-              <div className="text-2xl font-light mb-1">
-                {loading ? '...' : stats.streak}
+        <div className="grid lg:grid-cols-12 gap-6">
+          {/* Left Column */}
+          <div className="lg:col-span-5 flex flex-col gap-6">
+            {/* User Info */}
+            <div className="bg-card rounded-3xl p-6 shadow-sm">
+              <div className="flex items-center gap-4 mb-4">
+                <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
+                  <User className="w-10 h-10 text-primary" />
+                </div>
+                <div className="flex-1">
+                  <h2 className="text-xl mb-1">{user?.name || 'Welcome Back'}</h2>
+                  <p className="text-sm text-muted-foreground">{user?.email}</p>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">Day Streak</p>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-light mb-1">
-                {loading ? '...' : stats.avgScore}
+              
+              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-border">
+                <div className="text-center">
+                  <div className="text-2xl font-light mb-1">
+                    {loading ? '...' : stats.streak}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Day Streak</p>
+                </div>
+                <div className="text-center">
+                  <div className="text-2xl font-light mb-1">
+                    {loading ? '...' : stats.avgScore}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Avg Score</p>
+                </div>
+                <div className="text-center">
+                  <div className="text-2xl font-light mb-1">
+                    {loading ? '...' : stats.totalCheckIns}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Check-ins</p>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">Avg Score</p>
             </div>
-            <div className="text-center">
-              <div className="text-2xl font-light mb-1">
-                {loading ? '...' : stats.totalCheckIns}
-              </div>
-              <p className="text-xs text-muted-foreground">Check-ins</p>
-            </div>
-          </div>
-        </div>
 
-        {/* Menu Items */}
-        <div className="bg-card rounded-3xl shadow-sm overflow-hidden mb-4">
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.label}
-                onClick={() => setActiveDialog(item.dialog)}
-                className="w-full flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors border-b border-border last:border-0"
+            {/* Bottom Actions Group */}
+            <div className="mt-auto flex flex-col gap-3">
+              {/* Admin Panel Button (Hidden for non-admins) */}
+              {user?.email === 'rylandjocef21@gmail.com' && (
+                <button 
+                  onClick={() => toast.info('Admin Panel coming soon!')}
+                  className="w-full bg-primary/10 text-primary border border-primary/20 rounded-2xl p-4 flex items-center justify-center gap-2 hover:bg-primary/20 transition-colors font-medium"
+                >
+                  <Lock className="w-5 h-5" />
+                  <span>Admin Panel</span>
+                </button>
+              )}
+
+              {/* Logout Button */}
+              <button 
+                onClick={handleSignOut}
+                className="w-full bg-destructive/10 dark:bg-red-500/10 text-destructive dark:text-red-400 rounded-2xl p-4 flex items-center justify-center gap-2 hover:bg-destructive/20 dark:hover:bg-red-500/20 transition-colors"
               >
-                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                  <Icon className="w-5 h-5 text-primary" />
-                </div>
-                <div className="flex-1 text-left">
-                  <div className="font-medium">{item.label}</div>
-                  <p className="text-xs text-muted-foreground">{item.description}</p>
-                </div>
-                <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                <LogOut className="w-5 h-5" />
+                <span>Sign Out</span>
               </button>
-            );
-          })}
-        </div>
-
-        {/* Smartwatch Info */}
-        <div className="bg-card rounded-3xl p-6 shadow-sm mb-4">
-          <h3 className="mb-3">Connected Device</h3>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium">Smartwatch</p>
-              <p className="text-sm text-muted-foreground">Manual input enabled</p>
             </div>
-            <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
+          </div>
+
+          {/* Right Column */}
+          <div className="lg:col-span-7 flex flex-col gap-6 h-full">
+            {/* Smartwatch Info */}
+            <div className="bg-card rounded-3xl p-6 shadow-sm">
+              <h3 className="mb-3">Connected Device</h3>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-medium">{connectedDevice ? connectedDevice : 'No connected devices found'}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {connectedDevice ? 'Connected and syncing' : 'Auto-detecting devices...'}
+                  </p>
+                </div>
+                <div className={`w-3 h-3 rounded-full ${connectedDevice ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+              </div>
+            </div>
+
+            {/* Menu Items */}
+            <div className="bg-card rounded-3xl shadow-sm overflow-hidden flex-1">
+              {menuItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    onClick={() => setActiveDialog(item.dialog)}
+                    className="w-full flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors border-b border-border last:border-0"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                      <Icon className="w-5 h-5 text-primary" />
+                    </div>
+                    <div className="flex-1 text-left">
+                      <div className="font-medium">{item.label}</div>
+                      <p className="text-xs text-muted-foreground">{item.description}</p>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-
-        {/* Logout Button */}
-        <button 
-          onClick={handleSignOut}
-          className="w-full bg-destructive/10 text-destructive rounded-2xl p-4 flex items-center justify-center gap-2 hover:bg-destructive/20 transition-colors"
-        >
-          <LogOut className="w-5 h-5" />
-          <span>Sign Out</span>
-        </button>
       </div>
 
       {/* Settings Dialog */}
