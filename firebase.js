@@ -3,13 +3,13 @@ import { getAnalytics } from "firebase/analytics";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "firebase/auth";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCvFNFUxViz407JcEQgLQ6TO4AkTmINLbA",
-  authDomain: "mindcare-c34c2.firebaseapp.com",
-  projectId: "mindcare-c34c2",
-  storageBucket: "mindcare-c34c2.firebasestorage.app",
-  messagingSenderId: "1089155578802",
-  appId: "1:1089155578802:web:efe8214a59eb0c81cbc2ab",
-  measurementId: "G-545SH643P8"
+  apiKey: "AIzaSyD5FVAdADvFglsL_HiqoYM-t1OOJgbQ78U",
+  authDomain: "mindcare-hub21.firebaseapp.com",
+  projectId: "mindcare-hub21",
+  storageBucket: "mindcare-hub21.firebasestorage.app",
+  messagingSenderId: "651352970380",
+  appId: "1:651352970380:web:3372193876bbcae13d57a9",
+  measurementId: "G-2W1SKYVCGP"
 };
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
@@ -18,6 +18,9 @@ const analytics = getAnalytics(app);
 // Initialize Firebase Authentication and get a reference to the service
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
+
+// Explicitly request the profile scope to ensure Google returns the user's photoURL
+provider.addScope('profile');
 
 // Set language code
 auth.languageCode = 'en';
@@ -52,4 +55,3 @@ export const signInWithGoogle = () => {
 
 // Export onAuthStateChanged for session handling
 export { onAuthStateChanged };
-

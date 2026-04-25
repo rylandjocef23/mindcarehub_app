@@ -5,8 +5,15 @@
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>Mindcare AI Companion</title>
-      <script type="module" crossorigin src="/assets/index-CxIGHK0p.js"></script>
-      <link rel="stylesheet" crossorigin href="/assets/index-DcQcpbtq.css">
+      <script>
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      </script>
+      <script type="module" crossorigin src="/assets/index-DNFhavju.js"></script>
+      <link rel="stylesheet" crossorigin href="/assets/index-EUq69V0_.css">
     </head>
 
   <body>

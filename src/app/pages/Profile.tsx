@@ -112,9 +112,18 @@ export function Profile() {
             {/* User Info */}
             <div className="bg-card rounded-3xl p-6 shadow-sm">
               <div className="flex items-center gap-4 mb-4">
-                <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
-                  <User className="w-10 h-10 text-primary" />
-                </div>
+                {user?.photoURL ? (
+                  <img 
+                    src={user.photoURL} 
+                    alt="Profile" 
+                    className="w-20 h-20 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
+                    <User className="w-10 h-10 text-primary" />
+                  </div>
+                )}
                 <div className="flex-1">
                   <h2 className="text-xl mb-1">{user?.name || 'Welcome Back'}</h2>
                   <p className="text-sm text-muted-foreground">{user?.email}</p>
