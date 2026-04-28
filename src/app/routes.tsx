@@ -1,14 +1,17 @@
 import { createBrowserRouter, Navigate } from 'react-router';
+import { useState } from 'react';
 import { Dashboard } from './pages/Dashboard';
 import { Chat } from './pages/Chat';
 import { Activity } from './pages/Activity';
 import { Profile } from './pages/Profile';
 import { Login } from './pages/Login';
 import { BottomNav } from './components/BottomNav';
+import { Sidebar } from './components/Sidebar';
 import { useAuth } from './context/AuthContext';
 
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
 
   if (loading) {
     return (
@@ -26,9 +29,14 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen">
-      {children}
-      <BottomNav />
+    <div className="min-h-screen bg-background">
+      <Sidebar isExpanded={isSidebarExpanded} onToggle={() => setIsSidebarExpanded(!isSidebarExpanded)} />
+      <main className={`${isSidebarExpanded ? 'md:ml-64' : 'md:ml-20'} min-h-screen transition-all duration-300`}>
+        {children}
+      </main>
+      <div className="md:hidden">
+        <BottomNav />
+      </div>
     </div>
   );
 }

@@ -1,31 +1,54 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
-import { Heart, Mail, Lock, User as UserIcon } from 'lucide-react';
+import { Heart, Mail, Lock, User as UserIcon, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 
 export function Login() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
   const navigate = useNavigate();
   const { signIn, signUp, signInWithGoogle } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
 
+    if (isSignUp) {
+      if (password !== confirmPassword) {
+        toast.error('Passwords do not match');
+        return;
+      }
+      if (password.length < 8 || password.length > 20) {
+        toast.error('Password must be between 8 and 20 characters');
+        return;
+      }
+    }
+    
+    setLoading(true);
     try {
       if (isSignUp) {
         await signUp(email, password, name);
-        toast.success('Account created successfully!');
+        
+        const is2FAEnabled = localStorage.getItem('mindcare_2fa_enabled') !== 'false';
+        if (is2FAEnabled) {
+          setStep(2); // Move to the 'Check your email' screen
+          toast.success(`Verification link sent to ${email}`);
+        } else {
+          toast.success('Account created successfully!');
+          navigate('/');
+        }
       } else {
         await signIn(email, password);
-        toast.success('Signed in successfully!');
+        toast.success('Welcome back!');
+        navigate('/');
       }
-      navigate('/');
     } catch (error: any) {
       toast.error(error.message || 'Authentication failed');
     } finally {
@@ -36,7 +59,8 @@ export function Login() {
   const handleGoogleSignIn = async () => {
     try {
       await signInWithGoogle();
-      // Note: Google OAuth will redirect, so we won't reach here immediately
+      toast.success('Google sign-in successful! Please complete 2-step verification.');
+      setStep(2);
     } catch (error: any) {
       toast.error(error.message || 'Google sign-in failed');
     }
@@ -60,13 +84,14 @@ export function Login() {
         <div className="bg-card rounded-3xl p-6 shadow-lg">
           <div className="text-center mb-6">
             <h2 className="text-xl mb-1">
-              {isSignUp ? 'Create Account' : 'Welcome Back'}
+              {step === 1 ? (isSignUp ? 'Create Account' : 'Welcome Back') : '2-Step Verification'}
             </h2>
             <p className="text-sm text-muted-foreground">
-              {isSignUp ? 'Sign up to get started' : 'Sign in to continue'}
+              {step === 1 ? (isSignUp ? 'Sign up to get started' : 'Sign in to continue') : `We need to verify ${email}`}
             </p>
           </div>
 
+          {step === 1 ? (
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
               <div>
@@ -105,16 +130,50 @@ export function Login() {
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
-                  type="password"
+              type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  minLength={6}
-                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  minLength={8}
+                  maxLength={20}
+              className="w-full pl-10 pr-12 py-3 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/50"
                 />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+            >
+              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+            </button>
               </div>
             </div>
+
+            {isSignUp && (
+              <div>
+                <label className="text-sm text-muted-foreground mb-1 block">Confirm Password</label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    minLength={8}
+                    maxLength={20}
+                    className="w-full pl-10 pr-12 py-3 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -124,7 +183,29 @@ export function Login() {
               {loading ? 'Please wait...' : (isSignUp ? 'Sign Up' : 'Sign In')}
             </button>
           </form>
+          ) : (
+            <div className="space-y-4 text-center">
+              <div className="p-4 bg-primary/5 border border-primary/20 rounded-xl text-sm mb-4">
+                We've sent a secure verification link to <strong>{email}</strong>.
+              </div>
+              <p className="text-muted-foreground text-sm">
+                Please check your inbox and click the link to verify your account. Once verified, you can sign in!
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep(1);
+                  setIsSignUp(false);
+                }}
+                className="w-full bg-primary text-primary-foreground py-3 px-6 rounded-xl hover:opacity-90 transition-opacity mt-4"
+              >
+                Return to Sign In
+              </button>
+            </div>
+          )}
 
+          {step === 1 && (
+            <>
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-border"></div>
@@ -162,6 +243,8 @@ export function Login() {
                 <strong>ℹ️ Note:</strong> Google Sign-In is configured with Firebase Authentication.
               </p>
             </div>
+          )}
+            </>
           )}
         </div>
 

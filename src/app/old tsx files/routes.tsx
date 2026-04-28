@@ -5,6 +5,7 @@ import { Activity } from './pages/Activity';
 import { Profile } from './pages/Profile';
 import { Login } from './pages/Login';
 import { BottomNav } from './components/BottomNav';
+import { Sidebar } from './components/Sidebar';
 import { useAuth } from './context/AuthContext';
 
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
@@ -26,9 +27,14 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen">
-      {children}
-      <BottomNav />
+    <div className="min-h-screen bg-background">
+      <Sidebar />
+      <main className="md:ml-64 min-h-screen transition-all duration-300">
+        {children}
+      </main>
+      <div className="md:hidden">
+        <BottomNav />
+      </div>
     </div>
   );
 }

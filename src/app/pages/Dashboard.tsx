@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { HeartRateCard } from '../components/HeartRateCard';
-import { Brain, TrendingUp } from 'lucide-react';
+import { Brain, TrendingUp, ClipboardList } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { projectId } from '/utils/supabase/info';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog';
 
 export function Dashboard() {
   const { accessToken } = useAuth();
   const [wellnessScore, setWellnessScore] = useState(() => localStorage.getItem('mindcare_today_wellness'));
-  const [mood, setMood] = useState(() => localStorage.getItem('mindcare_today_mood'));
+  const [showAssessment, setShowAssessment] = useState(false);
+  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [answers, setAnswers] = useState<number[]>([]);
 
   const [todaysTip] = useState(() => {
     const tips = [
@@ -53,10 +56,6 @@ export function Dashboard() {
               localStorage.setItem('mindcare_today_wellness', todayData.wellness.toString());
               setWellnessScore(todayData.wellness.toString());
             }
-            if (todayData.mood && !localStorage.getItem('mindcare_today_mood')) {
-              localStorage.setItem('mindcare_today_mood', todayData.mood);
-              setMood(todayData.mood);
-            }
           }
         }
       } catch (err) { console.error('Sync failed:', err); }
@@ -68,12 +67,10 @@ export function Dashboard() {
     
     // If it's a new day, clear yesterday's local variables so you can check in again!
     if (currentDay !== todayStr) {
-      localStorage.removeItem('mindcare_today_mood');
       localStorage.removeItem('mindcare_today_wellness');
       localStorage.removeItem('mindcare_today_hr');
       localStorage.setItem('mindcare_current_day', todayStr);
       setWellnessScore(null);
-      setMood(null);
       
       // Verify streak validity: if last check-in wasn't yesterday or today, the streak is lost!
       const lastCheckIn = localStorage.getItem('mindcare_last_checkin_date');
@@ -92,74 +89,54 @@ export function Dashboard() {
 
   }, [accessToken]);
 
-  // Intercept clicks on the MoodCheck component to guarantee save & trigger
-  const handleMoodCheckClick = (e: React.MouseEvent) => {
-    const button = (e.target as HTMLElement).closest('button');
-    if (!button) return;
+  const assessmentQuestions = [
+    "I feel calm and relaxed today.",
+    "I slept well and feel rested.",
+    "I have good energy levels today.",
+    "I feel capable of handling my responsibilities.",
+    "I am not experiencing overwhelming stress.",
+    "I feel connected to my friends or family.",
+    "I can concentrate well on my tasks.",
+    "I am satisfied with my eating habits today.",
+    "I feel hopeful about the future.",
+    "I am generally in a good mood."
+  ];
 
-    const text = button.innerText?.toLowerCase() || '';
-    const html = button.innerHTML || '';
-    let newMood = '';
-    let newScore = '';
+  const handleAnswer = (value: number) => {
+    const newAnswers = [...answers, value];
+    if (currentQIndex < assessmentQuestions.length - 1) {
+      setAnswers(newAnswers);
+      setCurrentQIndex(currentQIndex + 1);
+    } else {
+      // Calculate Score (Max 50 points = 10.0 score)
+      const total = newAnswers.reduce((a, b) => a + b, 0);
+      const finalScore = ((total / 50) * 10).toFixed(1);
 
-    if (text.includes('amazing') || text.includes('excellent') || html.includes('🤩')) {
-      newMood = '🤩';
-      newScore = '10.0';
-    } else if (text.includes('great') || text.includes('good') || text.includes('happy') || html.includes('😊') || html.includes('🙂') || html.includes('😄')) {
-      newMood = '😊';
-      newScore = '8.5';
-    } else if (text.includes('calm') || text.includes('relaxed') || text.includes('peaceful') || html.includes('😌')) {
-      newMood = '😌';
-      newScore = '8.0';
-    } else if (text.includes('okay') || text.includes('fine') || html.includes('😐')) {
-      newMood = '😐';
-      newScore = '7.0';
-    } else if (text.includes('tired') || text.includes('exhausted') || html.includes('😴') || html.includes('🥱')) {
-      newMood = '😴';
-      newScore = '6.0';
-    } else if (text.includes('stressed') || text.includes('anxious') || html.includes('😫') || html.includes('😰')) {
-      newMood = '😫';
-      newScore = '5.5';
-    } else if (text.includes('frustrated') || text.includes('annoyed') || html.includes('😤') || html.includes('😒')) {
-      newMood = '😤';
-      newScore = '4.5';
-    } else if (text.includes('sad') || text.includes('down') || html.includes('😔') || html.includes('😢')) {
-      newMood = '😔';
-      newScore = '4.0';
-    } else if (text.includes('sick') || text.includes('unwell') || html.includes('🤢') || html.includes('🤒')) {
-      newMood = '🤢';
-      newScore = '3.0';
-    } else if (text.includes('awful') || text.includes('bad') || text.includes('angry') || html.includes('😭') || html.includes('😡')) {
-      newMood = '😭';
-      newScore = '2.5';
-    }
+      localStorage.setItem('mindcare_today_wellness', finalScore);
+      setWellnessScore(finalScore);
 
-    if (newMood) {
+      // Update streak for taking the assessment
       const todayStr = new Date().toDateString();
       const lastCheckIn = localStorage.getItem('mindcare_last_checkin_date');
-      
       if (lastCheckIn !== todayStr) {
         const currentStreak = parseInt(localStorage.getItem('mindcare_streak') || '0', 10);
         const totalCheckIns = parseInt(localStorage.getItem('mindcare_total_checkins') || '0', 10);
-        
         const yesterday = new Date();
         yesterday.setDate(yesterday.getDate() - 1);
-        
+
         if (lastCheckIn === yesterday.toDateString()) {
           localStorage.setItem('mindcare_streak', (currentStreak + 1).toString());
         } else {
-          localStorage.setItem('mindcare_streak', '1'); // Reset if missed a day
+          localStorage.setItem('mindcare_streak', '1');
         }
-        
         localStorage.setItem('mindcare_total_checkins', (totalCheckIns + 1).toString());
         localStorage.setItem('mindcare_last_checkin_date', todayStr);
       }
 
-      localStorage.setItem('mindcare_today_mood', newMood);
-      localStorage.setItem('mindcare_today_wellness', newScore);
-      setMood(newMood);
-      setWellnessScore(newScore);
-      toast.success('Mood saved successfully! Come back tomorrow to check in again and build your streak!');
+      toast.success('Assessment complete! Your wellness score has been updated.');
+      setShowAssessment(false);
+      setAnswers([]);
+      setCurrentQIndex(0);
 
       // Push new data to the backend account
       if (accessToken) {
@@ -170,8 +147,7 @@ export function Dashboard() {
             'Authorization': `Bearer ${accessToken}`
           },
           body: JSON.stringify({
-            mood: newMood,
-            wellness: parseFloat(newScore),
+            wellness: parseFloat(finalScore),
             date: new Date().toISOString()
           })
         }).catch(console.error);
@@ -179,21 +155,8 @@ export function Dashboard() {
     }
   };
 
-  const moodsList = [
-    { emoji: '🤩', label: 'Amazing' },
-    { emoji: '😊', label: 'Great' },
-    { emoji: '😌', label: 'Calm' },
-    { emoji: '😐', label: 'Okay' },
-    { emoji: '😴', label: 'Tired' },
-    { emoji: '😫', label: 'Stressed' },
-    { emoji: '😤', label: 'Frustrated' },
-    { emoji: '😔', label: 'Sad' },
-    { emoji: '🤢', label: 'Sick' },
-    { emoji: '😭', label: 'Awful' }
-  ];
-
   return (
-    <div className="min-h-screen pb-20 px-4 pt-6 max-w-5xl mx-auto">
+    <div className="min-h-screen pb-24 md:pb-8 px-4 pt-6 max-w-5xl mx-auto">
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-2">
@@ -213,7 +176,20 @@ export function Dashboard() {
               <TrendingUp className="w-4 h-4" />
             </div>
             <div className="text-5xl font-light mb-1">{wellnessScore ? wellnessScore : '--'}</div>
-            <p className="text-sm opacity-90">{wellnessScore ? "You're doing great today!" : "Check in to see your score"}</p>
+            {wellnessScore ? (
+              <div className="flex items-center justify-between mt-2">
+                <p className="text-sm opacity-90">Score out of 10</p>
+                <button onClick={() => { setAnswers([]); setCurrentQIndex(0); setShowAssessment(true); }} className="text-xs bg-white/20 hover:bg-white/30 px-3 py-1 rounded-full transition-colors">Retake Quiz</button>
+              </div>
+            ) : (
+              <button
+                onClick={() => { setAnswers([]); setCurrentQIndex(0); setShowAssessment(true); }}
+                className="mt-2 bg-white text-primary px-4 py-2 rounded-xl text-sm font-medium hover:bg-white/90 transition-colors flex items-center gap-2 w-max shadow-sm"
+              >
+                <ClipboardList className="w-4 h-4" />
+                Take Assessment
+              </button>
+            )}
           </div>
 
           {/* Heart Rate Card */}
@@ -222,26 +198,6 @@ export function Dashboard() {
 
         {/* Secondary Column */}
         <div className="lg:col-span-5 flex flex-col gap-6 h-full">
-          {/* Mood Check */}
-          <div onClickCapture={handleMoodCheckClick} className="bg-card rounded-3xl p-6 shadow-sm w-full">
-            <h3 className="mb-4 font-medium text-lg">How are you feeling today?</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {moodsList.map((m) => (
-                <button
-                  key={m.label}
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl transition-all duration-200 ${
-                    mood === m.emoji 
-                      ? 'bg-primary text-primary-foreground shadow-md scale-105 ring-2 ring-primary/50' 
-                      : 'bg-muted/50 hover:bg-muted text-foreground'
-                  }`}
-                >
-                  <span className="text-2xl mb-1 block">{m.emoji}</span>
-                  <span className="text-xs font-medium">{m.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Quick Tips */}
           <div className="bg-card rounded-3xl p-6 shadow-sm flex-1">
             <h3 className="mb-3">Today's Tip</h3>
@@ -249,6 +205,42 @@ export function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Assessment Modal */}
+      <Dialog open={showAssessment} onOpenChange={setShowAssessment}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Daily Wellness Assessment</DialogTitle>
+            <DialogDescription>Question {currentQIndex + 1} of 10</DialogDescription>
+          </DialogHeader>
+          <div className="py-6">
+            <h3 className="text-lg font-medium text-center mb-8 px-4">
+              "{assessmentQuestions[currentQIndex]}"
+            </h3>
+            <div className="space-y-3">
+              {[
+                { value: 5, label: 'Strongly Agree' },
+                { value: 4, label: 'Agree' },
+                { value: 3, label: 'Neutral' },
+                { value: 2, label: 'Disagree' },
+                { value: 1, label: 'Strongly Disagree' }
+              ].map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => handleAnswer(option.value)}
+                  className="w-full text-left px-5 py-4 rounded-xl border border-border hover:bg-primary/10 hover:border-primary/50 hover:text-primary transition-all font-medium flex items-center justify-between group"
+                >
+                  <span>{option.label}</span>
+                  <div className="w-4 h-4 rounded-full border-2 border-muted-foreground/30 group-hover:border-primary transition-colors" />
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-center text-muted-foreground mt-6">
+              Answer honestly to get the most accurate wellness score.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

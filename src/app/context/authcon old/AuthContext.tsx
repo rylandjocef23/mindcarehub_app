@@ -4,6 +4,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
+  sendEmailVerification,
+  updateProfile,
   onAuthStateChanged,
   GoogleAuthProvider,
   User as FirebaseUser
@@ -15,11 +17,13 @@ interface User {
   email: string | null;
   name: string | null;
   photoURL: string | null;
+  isAdmin: boolean;
 }
 
 interface AuthContextType {
   user: User | null;
   accessToken: string | null;
+  googleAccessToken: string | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -32,18 +36,24 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Check for existing session on mount using Firebase auth state listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser: FirebaseUser | null) => {
-      if (firebaseUser) {
+      // Enforce Email Verification: Only log in if verified OR if they used Google Sign-In
+      const isGoogleAuth = firebaseUser?.providerData.some(p => p.providerId === 'google.com');
+      if (firebaseUser && (firebaseUser.emailVerified || isGoogleAuth)) {
+        const savedGoogleToken = localStorage.getItem('googleAccessToken');
+        if (savedGoogleToken) setGoogleAccessToken(savedGoogleToken);
         // User is signed in
         setUser({
           id: firebaseUser.uid,
           email: firebaseUser.email,
           name: firebaseUser.displayName,
-          photoURL: firebaseUser.photoURL
+          photoURL: firebaseUser.photoURL,
+          isAdmin: firebaseUser.email === 'rylandjocef21@gmail.com' // Set your admin email here
         });
         // Get ID token
         firebaseUser.getIdToken().then((token) => {
@@ -70,7 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         id: result.user.uid,
         email: result.user.email,
         name: result.user.displayName,
-        photoURL: result.user.photoURL
+        photoURL: result.user.photoURL,
+        isAdmin: result.user.email === 'rylandjocef21@gmail.com'
       });
     } catch (error) {
       console.error('Sign in error:', error);
@@ -81,14 +92,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = async () => {
     try {
       const result = await signInWithPopup(auth, provider);
-      // This gives you a Google Access Token.
+      
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        setGoogleAccessToken(credential.accessToken);
+        localStorage.setItem('googleAccessToken', credential.accessToken);
+      }
+
       const token = await result.user.getIdToken();
       setAccessToken(token);
       setUser({
         id: result.user.uid,
         email: result.user.email,
         name: result.user.displayName,
-        photoURL: result.user.photoURL
+        photoURL: result.user.photoURL,
+        isAdmin: result.user.email === 'rylandjocef21@gmail.com'
       });
       console.log("Google sign-in successful:", result.user);
     } catch (error) {
@@ -102,19 +120,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Create user with email and password
       const result = await createUserWithEmailAndPassword(auth, email, password);
       
-      // Update the user's profile with the name
-      // Note: Firebase doesn't have a direct way to set displayName on creation,
-      // so we store it in our user state. In a real app, you might want to 
-      // update user profile or store additional data in a database.
+      // Update Firebase Profile with the provided name
+      await updateProfile(result.user, { displayName: name });
       
-      const token = await result.user.getIdToken();
-      setAccessToken(token);
-      setUser({
-        id: result.user.uid,
-        email: result.user.email,
-        name: name,
-        photoURL: null
-      });
+      // Send the real verification email!
+      await sendEmailVerification(result.user);
+      
+      // Sign them out immediately so they can't access the dashboard until verified
+      await firebaseSignOut(auth);
     } catch (error) {
       console.error('Sign up error:', error);
       throw error;
@@ -126,6 +139,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await firebaseSignOut(auth);
       setUser(null);
       setAccessToken(null);
+      setGoogleAccessToken(null);
+      localStorage.removeItem('googleAccessToken');
     } catch (error) {
       console.error('Sign out error:', error);
       throw error;
@@ -133,7 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, accessToken, loading, signIn, signInWithGoogle, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, accessToken, googleAccessToken, loading, signIn, signInWithGoogle, signUp, signOut }}>
       {children}
     </AuthContext.Provider>
   );
@@ -146,4 +161,3 @@ export function useAuth() {
   }
   return context;
 }
-

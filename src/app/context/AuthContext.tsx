@@ -4,6 +4,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
+  sendEmailVerification,
+  updateProfile,
   onAuthStateChanged,
   GoogleAuthProvider,
   User as FirebaseUser
@@ -40,7 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Check for existing session on mount using Firebase auth state listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser: FirebaseUser | null) => {
-      if (firebaseUser) {
+      // Enforce Email Verification: Only log in if verified OR if they used Google Sign-In
+      const is2FAEnabled = localStorage.getItem('mindcare_2fa_enabled') !== 'false';
+      const isGoogleAuth = firebaseUser?.providerData.some(p => p.providerId === 'google.com');
+      if (firebaseUser && (!is2FAEnabled || firebaseUser.emailVerified || isGoogleAuth)) {
         const savedGoogleToken = localStorage.getItem('googleAccessToken');
         if (savedGoogleToken) setGoogleAccessToken(savedGoogleToken);
         // User is signed in
@@ -116,20 +121,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Create user with email and password
       const result = await createUserWithEmailAndPassword(auth, email, password);
       
-      // Update the user's profile with the name
-      // Note: Firebase doesn't have a direct way to set displayName on creation,
-      // so we store it in our user state. In a real app, you might want to 
-      // update user profile or store additional data in a database.
+      // Update Firebase Profile with the provided name
+      await updateProfile(result.user, { displayName: name });
       
-      const token = await result.user.getIdToken();
-      setAccessToken(token);
-      setUser({
-        id: result.user.uid,
-        email: result.user.email,
-        name: name,
-        photoURL: null,
-        isAdmin: email === 'rylandjocef21@gmail.com'
-      });
+      const is2FAEnabled = localStorage.getItem('mindcare_2fa_enabled') !== 'false';
+      if (is2FAEnabled) {
+        // Send the real verification email!
+        await sendEmailVerification(result.user);
+        // Sign them out immediately so they can't access the dashboard until verified
+        await firebaseSignOut(auth);
+      } else {
+        const token = await result.user.getIdToken();
+        setAccessToken(token);
+        setUser({
+          id: result.user.uid,
+          email: result.user.email,
+          name: name,
+          photoURL: result.user.photoURL,
+          isAdmin: result.user.email === 'rylandjocef21@gmail.com'
+        });
+      }
     } catch (error) {
       console.error('Sign up error:', error);
       throw error;

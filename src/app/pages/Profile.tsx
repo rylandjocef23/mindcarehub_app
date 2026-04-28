@@ -20,6 +20,17 @@ export function Profile() {
     return false;
   });
 
+  const [is2FAEnabled, setIs2FAEnabled] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('mindcare_2fa_enabled') !== 'false';
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('mindcare_2fa_enabled', is2FAEnabled.toString());
+  }, [is2FAEnabled]);
+
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
@@ -99,7 +110,7 @@ export function Profile() {
 
   return (
     <>
-      <div className="min-h-screen pb-20 px-4 pt-6 max-w-5xl mx-auto">
+      <div className="min-h-screen pb-24 md:pb-8 px-4 pt-6 max-w-5xl mx-auto">
         {/* Header */}
         <div className="mb-6">
           <h1 className="text-2xl mb-2">Profile</h1>
@@ -349,6 +360,22 @@ export function Profile() {
             </div>
             <div className="pt-2 text-center">
               <p className="text-xs text-muted-foreground">Version 1.0.0</p>
+            </div>
+            <div className="flex items-center justify-between pt-4 border-t border-border mt-4">
+              <div>
+                <p className="font-medium flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-primary" />
+                  2-Step Verification
+                </p>
+                <p className="text-sm text-muted-foreground">Require OTP on login</p>
+              </div>
+              <Switch 
+                checked={is2FAEnabled} 
+                onCheckedChange={(checked) => {
+                  setIs2FAEnabled(checked);
+                  toast.success(checked ? '2-Step Verification enabled' : '2-Step Verification disabled');
+                }} 
+              />
             </div>
           </div>
         </DialogContent>

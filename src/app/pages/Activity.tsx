@@ -187,7 +187,7 @@ export function Activity() {
   }
 
   return (
-    <div className="min-h-screen pb-20 px-4 pt-6 max-w-5xl mx-auto">
+    <div className="min-h-screen pb-24 md:pb-8 px-4 pt-6 max-w-5xl mx-auto">
       {/* Header */}
       <div className="mb-6 flex justify-between items-end">
         <div>

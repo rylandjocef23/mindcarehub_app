@@ -63,7 +63,7 @@ export function Chat() {
       const currentStreak = parseInt(localStorage.getItem('mindcare_streak') || '0', 10);
       return currentStreak > 0 
         ? `You're currently on a ${currentStreak}-day streak! 🔥 Consistency is key to building healthy habits, and I'm so proud of your progress.`
-        : `Your current streak is 0. Head over to the Dashboard to log your mood and start a new streak today!`;
+        : `Your current streak is 0. Head over to the Dashboard to take your wellness assessment and start a new streak today!`;
     }
     if (lowerMessage.includes('wellness score')) {
       const score = parseFloat(localStorage.getItem('mindcare_today_wellness') || '0');
@@ -73,11 +73,11 @@ export function Chat() {
         if (score >= 8.5) feedback = "You're having a fantastic day! Keep riding that positive wave.";
         return `Your wellness score for today is ${score}/10. ${feedback}`;
       }
-      return "You haven't checked in today yet. Head over to the Dashboard to log your mood, and I'll give you your score!";
+      return "You haven't checked in today yet. Head over to the Dashboard to take your wellness assessment, and I'll give you your score!";
     }
     if (lowerMessage.includes('check-ins') || lowerMessage.includes('check ins')) {
       const checkIns = parseInt(localStorage.getItem('mindcare_total_checkins') || '0', 10);
-      return `You have ${checkIns} check-in${checkIns === 1 ? '' : 's'} so far! Tracking your feelings regularly is a wonderful step toward self-awareness and mindfulness.`;
+      return `You have ${checkIns} check-in${checkIns === 1 ? '' : 's'} so far! Taking the daily assessment regularly is a wonderful step toward self-awareness and mindfulness.`;
     }
 
     if (lowerMessage.includes('anxious') || lowerMessage.includes('anxiety')) {
@@ -143,7 +143,7 @@ export function Chat() {
   };
 
   return (
-    <div className="h-screen pb-24 flex flex-col max-w-4xl mx-auto pt-6 px-4">
+    <div className="h-screen pb-24 md:pb-6 flex flex-col max-w-4xl mx-auto pt-6 px-4">
       {/* Header */}
       <div className="bg-card rounded-t-3xl border border-border px-6 py-4 shadow-sm shrink-0 z-10">
         <div className="flex items-center gap-3">
