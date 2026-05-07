@@ -2,6 +2,8 @@ import { initializeApp } from "firebase/app";
 import { getAnalytics } from "firebase/analytics";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber, createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getMessaging, getToken, onMessage } from "firebase/messaging";
+import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: "AIzaSyD5FVAdADvFglsL_HiqoYM-t1OOJgbQ78U",
@@ -19,6 +21,15 @@ const analytics = getAnalytics(app);
 // Initialize Cloud Firestore
 const db = getFirestore(app);
 
+// Initialize Cloud Storage
+const storage = getStorage(app);
+
+// Initialize Firebase Cloud Messaging
+let messaging;
+if (typeof window !== 'undefined') {
+  messaging = getMessaging(app);
+}
+
 // Initialize Firebase Authentication and get a reference to the service
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
@@ -30,7 +41,7 @@ provider.addScope('profile');
 auth.languageCode = 'en';
 
 // Export auth and provider for use in other files
-export { auth, provider, db, RecaptchaVerifier, signInWithPhoneNumber, createUserWithEmailAndPassword, signInWithEmailAndPassword };
+export { auth, provider, db, messaging, storage, getToken, onMessage, RecaptchaVerifier, signInWithPhoneNumber, createUserWithEmailAndPassword, signInWithEmailAndPassword };
 
 // Export signInWithGoogle function
 export const signInWithGoogle = () => {

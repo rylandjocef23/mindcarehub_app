@@ -51,15 +51,13 @@ export function Activity() {
             const isToday = index === result.data.length - 1;
             const localWellness = parseFloat(localStorage.getItem('mindcare_today_wellness') || '0');
             const localHeartRate = parseInt(localStorage.getItem('mindcare_today_hr') || '0', 10);
-            const localMood = localStorage.getItem('mindcare_today_mood');
             
             return {
               id: index + 1,
               day: item.day,
               wellness: item.wellness || (isToday && localWellness > 0 ? localWellness : 0),
               heartRate: item.heartRate || (isToday && localHeartRate > 0 ? localHeartRate : 0),
-              mood: item.mood || (isToday && localMood && localMood !== '❓' ? localMood : null),
-              isPlaceholder: !item.wellness && !(isToday && localWellness > 0)
+              isPlaceholder: (!item.wellness && !item.heartRate) && !(isToday && (localWellness > 0 || localHeartRate > 0))
             };
           });
           setWeekData(dataWithIds);
@@ -70,7 +68,6 @@ export function Activity() {
     } catch (error) {
       console.error('Failed to fetch activity data:', error);
       // Use accurate stable historical fallback data mapped to today's local sync
-      const localMood = localStorage.getItem('mindcare_today_mood') || '❓';
       const localWellness = parseFloat(localStorage.getItem('mindcare_today_wellness') || '0');
       const localHeartRate = parseInt(localStorage.getItem('mindcare_today_hr') || '0', 10);
       
@@ -83,8 +80,7 @@ export function Activity() {
           day,
           wellness: isToday && localWellness > 0 ? localWellness : 0,
           heartRate: isToday && localHeartRate > 0 ? localHeartRate : 0,
-          mood: isToday && localMood !== '❓' ? localMood : null,
-          isPlaceholder: !isToday || localWellness === 0
+          isPlaceholder: !isToday || (localWellness === 0 && localHeartRate === 0)
         };
       });
       setWeekData(fallbackData);
@@ -126,29 +122,15 @@ export function Activity() {
     },
   ] : [];
 
-  const longDays = getAccurateDays(false);
-  const moodHistory = weekData
-    .map((d, index) => ({
-      day: longDays[index] || d.day,
-      mood: d.mood
-    }))
-    .filter(d => d.mood);
-
   const handleDownloadReport = () => {
     // 1. Format the daily data
-    const headers = ['Date', 'Wellness Score', 'Heart Rate (BPM)', 'Mood'];
+    const headers = ['Date', 'Wellness Score', 'Heart Rate (BPM)'];
     const actualToday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
-    const moodTextMap: Record<string, string> = {
-      '🤩': 'Amazing', '😊': 'Great', '😌': 'Calm', '😐': 'Okay',
-      '😴': 'Tired', '😫': 'Stressed', '😤': 'Frustrated', '😔': 'Sad',
-      '🤢': 'Sick', '😭': 'Awful'
-    };
 
     const csvRows = weekData.map(d => [
       d.day === 'Today' ? actualToday : d.day.replace(' (Today)', ''),
       d.isPlaceholder ? 'No Data' : (d.wellness || 'No Data'),
-      d.isPlaceholder ? 'No Data' : (d.heartRate || 'No Data'),
-      d.mood ? (moodTextMap[d.mood] || d.mood) : 'No Data'
+      d.isPlaceholder ? 'No Data' : (d.heartRate || 'No Data')
     ]);
 
     const csvContent = [
@@ -301,18 +283,6 @@ export function Activity() {
           </div>
       </div>
 
-      {/* Recent Moods */}
-      <div className="bg-card rounded-3xl p-6 shadow-sm mb-6">
-            <h3 className="mb-4">This Week's Moods</h3>
-            <div className="space-y-3">
-              {moodHistory.map(({ day, mood }) => (
-                <div key={day} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                  <span className="text-sm">{day}</span>
-                  <span className="text-2xl">{mood}</span>
-                </div>
-              ))}
-            </div>
-      </div>
     </div>
   );
 }

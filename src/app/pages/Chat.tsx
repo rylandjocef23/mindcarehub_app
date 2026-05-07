@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Bot, Sparkles } from 'lucide-react';
+import { Send, Bot, Sparkles, Plus, History, X, MessageSquare } from 'lucide-react';
 
 type Message = {
   id: string;
@@ -8,39 +8,83 @@ type Message = {
   timestamp: Date;
 };
 
+type ChatSession = {
+  id: string;
+  title: string;
+  messages: Message[];
+  updatedAt: Date;
+};
+
 export function Chat() {
-  const [messages, setMessages] = useState<Message[]>(() => {
-    const saved = localStorage.getItem('mindcare_chat_history');
-    if (saved) {
+  const [sessions, setSessions] = useState<ChatSession[]>(() => {
+    const savedSessions = localStorage.getItem('mindcare_chat_sessions');
+    if (savedSessions) {
       try {
-        const parsed = JSON.parse(saved);
-        return parsed.map((msg: any) => ({
-          ...msg,
-          timestamp: new Date(msg.timestamp)
-        }));
+        const parsed = JSON.parse(savedSessions);
+        if (parsed.length > 0) {
+          return parsed.map((s: any) => ({
+            ...s,
+            updatedAt: new Date(s.updatedAt),
+            messages: s.messages.map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) }))
+          }));
+        }
       } catch (e) {
-        console.error('Failed to parse chat history', e);
+        console.error('Failed to parse chat sessions', e);
       }
     }
+    
+    // migrate old history
+    const oldHistory = localStorage.getItem('mindcare_chat_history');
+    if (oldHistory) {
+      try {
+        const parsed = JSON.parse(oldHistory);
+        if (parsed.length > 0) {
+          const messages = parsed.map((msg: any) => ({
+            ...msg,
+            timestamp: new Date(msg.timestamp)
+          }));
+          return [{
+            id: Date.now().toString(),
+            title: 'Previous Conversation',
+            messages,
+            updatedAt: new Date()
+          }];
+        }
+      } catch (e) {
+        console.error('Failed to parse old chat history', e);
+      }
+    }
+
     return [{
-      id: '1',
-      text: "Hello! I'm Mio! your Mental Health companion. How are you feeling today?",
-      sender: 'ai',
-      timestamp: new Date(),
+      id: Date.now().toString(),
+      title: 'New Conversation',
+      messages: [{
+        id: '1',
+        text: "Hello! I'm Mio! your Mental Health companion bot. How are you feeling today?",
+        sender: 'ai',
+        timestamp: new Date(),
+      }],
+      updatedAt: new Date()
     }];
   });
+
+  const [currentSessionId, setCurrentSessionId] = useState<string>(sessions[0]?.id || '');
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const currentSession = sessions.find(s => s.id === currentSessionId) || sessions[0];
+  const messages = currentSession?.messages || [];
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
-    localStorage.setItem('mindcare_chat_history', JSON.stringify(messages));
-  }, [messages]);
+    localStorage.setItem('mindcare_chat_sessions', JSON.stringify(sessions));
+  }, [sessions]);
 
   useEffect(() => {
     scrollToBottom();
@@ -109,7 +153,22 @@ export function Chat() {
       timestamp: new Date(),
     };
 
-    setMessages(prev => [...prev, userMessage]);
+    const sessionToUpdate = currentSessionId;
+
+    setSessions(prev => {
+      const sessionIndex = prev.findIndex(s => s.id === sessionToUpdate);
+      if (sessionIndex >= 0) {
+        const updatedSession = { ...prev[sessionIndex], messages: [...prev[sessionIndex].messages, userMessage], updatedAt: new Date() };
+        if (prev[sessionIndex].messages.length === 1 && prev[sessionIndex].title === 'New Conversation') {
+          updatedSession.title = text.substring(0, 30) + (text.length > 30 ? '...' : '');
+        }
+        const newSessions = [...prev];
+        newSessions[sessionIndex] = updatedSession;
+        return newSessions.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+      }
+      return prev;
+    });
+
     setIsTyping(true);
 
     // Simulate AI thinking time
@@ -120,7 +179,16 @@ export function Chat() {
         sender: 'ai',
         timestamp: new Date(),
       };
-      setMessages(prev => [...prev, aiMessage]);
+      setSessions(prev => {
+        const sessionIndex = prev.findIndex(s => s.id === sessionToUpdate);
+        if (sessionIndex >= 0) {
+          const updatedSession = { ...prev[sessionIndex], messages: [...prev[sessionIndex].messages, aiMessage], updatedAt: new Date() };
+          const newSessions = [...prev];
+          newSessions[sessionIndex] = updatedSession;
+          return newSessions.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+        }
+        return prev;
+      });
       setIsTyping(false);
     }, 1500);
   };
@@ -142,30 +210,63 @@ export function Chat() {
     }
   };
 
+  const handleNewChat = () => {
+    const newSession: ChatSession = {
+      id: Date.now().toString(),
+      title: 'New Conversation',
+      messages: [{
+        id: Date.now().toString(),
+        text: "Hello! I'm Mio! your Mental Health companion bot. How are you feeling today?",
+        sender: 'ai',
+        timestamp: new Date(),
+      }],
+      updatedAt: new Date()
+    };
+    setSessions(prev => [newSession, ...prev].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()));
+    setCurrentSessionId(newSession.id);
+    setShowHistory(false);
+  };
+
   return (
-    <div className="h-screen pb-24 md:pb-6 flex flex-col max-w-4xl mx-auto pt-6 px-4">
+    <div className="h-[100dvh] pb-20 md:pb-6 flex flex-col w-full overflow-x-hidden max-w-4xl mx-auto md:pt-6 md:px-4" style={{ height: '100dvh' }}>
       {/* Header */}
-      <div className="bg-card rounded-t-3xl border border-border px-6 py-4 shadow-sm shrink-0 z-10">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-            <Bot className="w-6 h-6 text-primary" />
+      <div className="bg-card md:rounded-t-3xl border-b md:border border-border px-4 md:px-6 py-4 shadow-sm shrink-0 z-10 flex items-center justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-primary/10 dark:bg-white flex items-center justify-center overflow-hidden border border-border shadow-sm">
+            <img src="/mio-avatar.png" alt="Mio" className="w-full h-full object-cover" />
           </div>
-          <div>
-            <h2 className="text-lg">Chatbot Mio</h2>
-            <p className="text-xs text-muted-foreground">Always here to assist!</p>
+          <div className="min-w-0 truncate">
+            <h2 className="text-lg truncate">Chatbot Mio</h2>
+            <p className="text-xs text-muted-foreground truncate">Always here to assist!</p>
           </div>
+        </div>
+        <div className="flex items-center gap-2 ml-4 shrink-0">
+          <button
+            onClick={handleNewChat}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+            title="New Conversation"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => setShowHistory(true)}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-muted text-muted-foreground hover:bg-muted/80 transition-colors"
+            title="Chat History"
+          >
+            <History className="w-5 h-5" />
+          </button>
         </div>
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto bg-card/50 px-6 py-6 space-y-4 border-x border-border shadow-sm">
+      <div className="flex-1 overflow-y-auto bg-card/50 px-3 md:px-6 py-6 space-y-4 md:border-x border-border shadow-sm">
         {messages.map((message) => (
           <div
             key={message.id}
             className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
           >
             <div
-              className={`max-w-[80%] rounded-2xl px-4 py-3 ${
+              className={`max-w-[95%] md:max-w-[80%] rounded-2xl px-4 py-3 ${
                 message.sender === 'user'
                   ? 'bg-primary text-primary-foreground rounded-br-sm'
                   : 'bg-muted text-foreground rounded-bl-sm'
@@ -197,14 +298,14 @@ export function Chat() {
       </div>
 
       {/* Input */}
-      <div className="bg-card rounded-b-3xl border border-border px-6 py-4 shadow-sm mb-4 shrink-0 z-10">
+      <div className="bg-card md:rounded-b-3xl border-t md:border border-border px-4 md:px-6 py-4 shadow-sm shrink-0 z-10 md:mb-4">
         <div className="flex gap-2 items-end">
         
           {/* Toggle Button & Suggestions Dropdown */}
           <div className="relative">
             <button
               onClick={() => setShowSuggestions(!showSuggestions)}
-              className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${
+              className={`shrink-0 w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${
                 showSuggestions ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
               }`}
             >
@@ -240,17 +341,65 @@ export function Chat() {
             onChange={(e) => setInputValue(e.target.value)}
             onKeyPress={handleKeyPress}
             placeholder="Type your message..."
-            className="flex-1 bg-background border border-border text-foreground rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+            className="flex-1 min-w-0 w-full bg-background border border-border text-foreground rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
           />
           <button
             onClick={handleSendMessage}
             disabled={!inputValue.trim()}
-            className="bg-primary text-primary-foreground w-12 h-12 rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50"
+            className="shrink-0 bg-primary text-primary-foreground w-12 h-12 rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50"
           >
             <Send className="w-5 h-5" />
           </button>
         </div>
       </div>
+
+      {/* History Drawer */}
+      {showHistory && (
+        <>
+          <div 
+            className="fixed inset-0 bg-background/80 backdrop-blur-sm z-40"
+            onClick={() => setShowHistory(false)}
+          />
+          <div className="fixed inset-y-0 right-0 w-80 max-w-[80vw] bg-card border-l border-border shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-300">
+            <div className="p-4 border-b border-border flex items-center justify-between">
+              <h2 className="font-semibold text-lg flex items-center gap-2">
+                <History className="w-5 h-5 text-primary" />
+                Chat History
+              </h2>
+              <button 
+                onClick={() => setShowHistory(false)}
+                className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2 space-y-2">
+              {sessions.map(session => (
+                <button
+                  key={session.id}
+                  onClick={() => {
+                    setCurrentSessionId(session.id);
+                    setShowHistory(false);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl transition-colors flex flex-col gap-1 ${
+                    session.id === currentSessionId 
+                      ? 'bg-primary/10 text-primary' 
+                      : 'hover:bg-muted'
+                  }`}
+                >
+                  <span className="font-medium text-sm flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{session.title}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground truncate">
+                    {session.updatedAt.toLocaleDateString()} {session.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

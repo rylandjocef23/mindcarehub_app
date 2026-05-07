@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bluetooth, Watch, Loader2, X, CheckCircle2, AlertCircle, Smartphone } from 'lucide-react';
+import { Bluetooth, Watch, Loader2, CheckCircle2, AlertCircle, Smartphone } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
 
 interface DiscoveredDevice {
   id: string;
@@ -98,7 +99,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
       setIsScanning(false);
     } catch (err: any) {
       if (err.name === 'NotFoundError') {
-        setError('No devices found. Make sure your Redmi Watch 5 is nearby, unlocked, and Bluetooth is enabled.');
+        setError('No devices found. Make sure your Smartwatch is nearby, unlocked, and Bluetooth is enabled.');
       } else if (err.name === 'NotSupportedError') {
         setError('Web Bluetooth is not supported. Try using Chrome or Edge browser.');
       } else if (err.name === 'SecurityError') {
@@ -122,27 +123,22 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
     onClose();
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-card rounded-3xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-border sticky top-0 bg-card z-10">
-          <div className="flex items-center gap-3">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto sm:rounded-3xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-xl">
             <Bluetooth className="w-6 h-6 text-primary" />
-            <h2 className="text-xl">Connect Smartwatch</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            Connect Smartwatch
+          </DialogTitle>
+          <DialogDescription>
+            {isSecureContext && hasBluetoothAPI 
+              ? 'Choose a scan mode below to find your device.'
+              : 'Use Demo Mode to explore the app with simulated data.'}
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Content */}
-        <div className="p-6">
+        <div className="py-2">
           {/* HTTPS Warning */}
           {!isSecureContext && (
             <div className="mb-4 p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex gap-3">
@@ -161,12 +157,12 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
           {/* Browser Support Warning */}
           {!hasBluetoothAPI && (
             <div className="mb-4 p-4 bg-destructive/10 border border-destructive/20 rounded-2xl flex gap-3">
-              <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-destructive dark:text-red-400 flex-shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-medium text-destructive mb-1">
+                <p className="text-sm font-medium text-destructive dark:text-red-400 mb-1">
                   Bluetooth Not Supported
                 </p>
-                <p className="text-xs text-destructive/80">
+                <p className="text-xs text-destructive/80 dark:text-red-400/90">
                   Please use Chrome, Edge, or Opera browser. Safari doesn't support Web Bluetooth.
                 </p>
               </div>
@@ -180,13 +176,11 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
                 <Smartphone className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="text-sm font-medium text-blue-900 dark:text-blue-100 mb-2">
-                    How to Find Your Redmi Watch 5
+                    How to Find Your Smartwatch Device
                   </p>
                   <ol className="text-xs text-blue-800/80 dark:text-blue-200/80 space-y-1.5 list-decimal list-inside">
                     <li>Open <strong>Settings → Bluetooth</strong> on your watch to see its name</li>
-                    <li>Look for devices with names like "Redmi", "Mi Band", or "Watch"</li>
-                    <li><strong>Many devices show as "Unknown"</strong> - this is normal!</li>
-                    <li>Try each "Unknown" device until you find your watch</li>
+                    <li>Look for devices with names like "Redmi", "Mi Band", or "Xiaomi"</li>
                     <li>Keep your watch unlocked and screen awake during pairing</li>
                     <li>Turn off other nearby Bluetooth devices to reduce clutter</li>
                   </ol>
@@ -195,40 +189,21 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
             </div>
           )}
 
-          <p className="text-sm text-muted-foreground mb-6">
-            {isSecureContext && hasBluetoothAPI 
-              ? 'Choose a scan mode below to find your device.'
-              : 'Use Demo Mode to explore the app with simulated data.'}
-          </p>
-
           {/* Scan Buttons */}
           {!isScanning && devices.length === 0 && isSecureContext && hasBluetoothAPI && (
-            <div className="space-y-3 mb-3">
-              <button
-                onClick={() => startScanning('all')}
-                className="w-full bg-primary text-primary-foreground py-4 px-6 rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-              >
-                <Bluetooth className="w-5 h-5" />
-                Scan All Devices
-                <span className="text-xs bg-primary-foreground/20 px-2 py-0.5 rounded-full ml-1">
-                  Recommended
-                </span>
-              </button>
-              
-              <button
-                onClick={() => startScanning('filtered')}
-                className="w-full bg-muted/70 text-foreground py-3 px-6 rounded-xl hover:bg-muted transition-colors flex items-center justify-center gap-2 text-sm"
-              >
-                <Watch className="w-4 h-4" />
-                Scan Standard Devices Only
-              </button>
-            </div>
+            <button
+              onClick={() => startScanning('filtered')}
+            className="w-full mb-3 bg-primary text-primary-foreground py-4 px-6 rounded-xl hover:opacity-90 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+            >
+              <Bluetooth className="w-5 h-5" />
+              Scan for Smartwatch
+            </button>
           )}
 
           {/* Demo Mode Button */}
           <button
             onClick={handleDemoMode}
-            className="w-full bg-muted/50 text-muted-foreground py-3 px-6 rounded-xl hover:bg-muted transition-colors flex items-center justify-center gap-2 text-sm border border-border"
+          className="w-full bg-muted/50 text-muted-foreground py-3 px-6 rounded-xl hover:bg-muted transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-sm border border-border"
           >
             <Watch className="w-4 h-4" />
             Use Demo Mode Instead
@@ -239,7 +214,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
             <div className="text-center py-8 mt-4">
               <Loader2 className="w-12 h-12 text-primary animate-spin mx-auto mb-4" />
               <p className="text-sm text-muted-foreground mb-3">
-                {scanMode === 'all' ? 'Scanning for all nearby devices...' : 'Scanning for smartwatches...'}
+                Scanning for smartwatches...
               </p>
               
               {/* Browser Popup Explanation */}
@@ -263,7 +238,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
                 <button
                   key={device.id}
                   onClick={() => handleDeviceSelect(device)}
-                  className="w-full bg-muted/50 hover:bg-muted rounded-2xl p-4 transition-colors flex items-center gap-4"
+                  className="w-full bg-muted/50 hover:bg-muted rounded-2xl p-4 transition-all active:scale-[0.98] flex items-center gap-4"
                 >
                   <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
                     <Watch className="w-6 h-6 text-primary" />
@@ -277,7 +252,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
               ))}
               <button
                 onClick={() => startScanning(scanMode)}
-                className="w-full bg-muted/30 text-muted-foreground py-3 px-4 rounded-xl hover:bg-muted/50 transition-colors text-sm"
+                className="w-full bg-muted/30 text-muted-foreground py-3 px-4 rounded-xl hover:bg-muted/50 transition-all active:scale-[0.98] text-sm"
               >
                 Scan Again
               </button>
@@ -287,23 +262,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
           {/* Error State */}
           {error && (
             <div className="bg-destructive/10 border border-destructive/20 rounded-2xl p-4 mt-4">
-              <p className="text-sm text-destructive mb-2">{error}</p>
-              {isSecureContext && hasBluetoothAPI && (
-                <div className="space-y-2 mt-3">
-                  <button
-                    onClick={() => startScanning('all')}
-                    className="w-full bg-destructive/20 text-destructive py-2 px-4 rounded-lg hover:bg-destructive/30 transition-colors text-sm"
-                  >
-                    Try Scanning All Devices
-                  </button>
-                  <button
-                    onClick={handleDemoMode}
-                    className="w-full bg-muted/50 text-muted-foreground py-2 px-4 rounded-lg hover:bg-muted transition-colors text-sm"
-                  >
-                    Use Demo Mode
-                  </button>
-                </div>
-              )}
+              <p className="text-sm text-destructive dark:text-red-400 font-medium mb-2">{error}</p>
             </div>
           )}
 
@@ -315,9 +274,8 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
             <ul className="text-xs text-muted-foreground space-y-1">
               {isSecureContext && hasBluetoothAPI ? (
                 <>
-                  <li>• Redmi/Xiaomi watches may need "Scan All Devices"</li>
                   <li>• Some watches use proprietary protocols</li>
-                  <li>• Keep Xiaomi Wear app running in background</li>
+                  <li>• Keep your Wearable App (Xiaomi, Redmi, Mi Band, and etc.) running in background</li>
                   <li>• Make sure watch is unlocked and awake</li>
                 </>
               ) : (
@@ -330,7 +288,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
             </ul>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

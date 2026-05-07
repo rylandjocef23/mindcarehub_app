@@ -1,15 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
-import { Heart, Bluetooth, BluetoothConnected, Watch, Activity } from 'lucide-react';
+import { Heart, Bluetooth, BluetoothConnected, Watch, Activity, Cloud } from 'lucide-react';
 import { LineChart, Line, ResponsiveContainer, YAxis } from 'recharts';
 import { BluetoothDeviceScanner } from './BluetoothDeviceScanner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
+import { getFirestore, doc, updateDoc, setDoc } from 'firebase/firestore';
 import { projectId } from '/utils/supabase/info';
 
 export function HeartRateCard() {
-  const { accessToken } = useAuth();
+  const { user, accessToken, googleAccessToken, signInWithGoogle } = useAuth();
   const [heartRate, setHeartRate] = useState<number | null>(() => {
+    const currentDay = localStorage.getItem('mindcare_current_day');
+    const todayStr = new Date().toDateString();
+    if (currentDay !== todayStr) {
+      return null;
+    }
     const saved = localStorage.getItem('mindcare_today_hr');
     return saved && saved !== '0' ? parseInt(saved, 10) : null;
   });
@@ -20,21 +26,29 @@ export function HeartRateCard() {
   const [bluetoothDevice, setBluetoothDevice] = useState<BluetoothDevice | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [isRealDevice, setIsRealDevice] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<'demo' | 'real-simulated' | 'real-active' | 'manual'>(() => {
-    return localStorage.getItem('connected_device') ? 'real-simulated' : 'demo';
+  const [connectionStatus, setConnectionStatus] = useState<'demo' | 'real-error' | 'real-active' | 'manual'>(() => {
+    return localStorage.getItem('connected_device') ? 'real-error' : 'demo';
   });
   const [showBpmDialog, setShowBpmDialog] = useState(false);
   const [bpmInput, setBpmInput] = useState('');
   const chartIdCounter = useRef(0);
+  const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
 
   // Save heart rate to backend whenever it changes
   const saveHeartRate = async (hr: number) => {
-    if (!accessToken) return;
+    if (!user) return;
 
     try {
-      await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-f6d2364a/heart-rate`,
-        {
+      const db = getFirestore();
+      // Save the latest heart rate to the user's Firebase document
+      await setDoc(doc(db, 'users', user.id), {
+        latestHeartRate: hr,
+        lastHrSync: new Date().toISOString()
+      }, { merge: true });
+      
+      // Also push heart rate updates to Supabase backend activity log
+      if (accessToken) {
+        fetch(`https://${projectId}.supabase.co/functions/v1/make-server-f6d2364a/activity`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -42,10 +56,10 @@ export function HeartRateCard() {
           },
           body: JSON.stringify({
             heartRate: hr,
-            timestamp: new Date().toISOString()
+            date: new Date().toISOString()
           })
-        }
-      );
+        }).catch(console.error);
+      }
     } catch (error) {
       console.error('Failed to save heart rate:', error);
     }
@@ -53,7 +67,8 @@ export function HeartRateCard() {
 
   // Simulate heart rate data when connected
   useEffect(() => {
-    if (!isConnected || connectionStatus === 'real-active' || connectionStatus === 'manual') return;
+    // STRICT ENFORCEMENT: Only generate fake data if explicitly in "Demo Mode"
+    if (!isConnected || connectionStatus !== 'demo') return;
 
     const interval = setInterval(() => {
       // Simulate realistic heart rate between 60-100 BPM
@@ -236,14 +251,15 @@ export function HeartRateCard() {
       }
       
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       console.log('Could not read heart rate data:', error);
       console.log('Available device info:', {
         name: device.name,
         id: device.id,
       });
-      // Connected to real device, but using simulated data
-      // This is common for Xiaomi/Redmi watches with proprietary protocols
-      setConnectionStatus('real-simulated');
+      // Connected to a real device, but the device is blocking data reads due to proprietary encryption
+      toast.error(errorMessage || 'Device uses an unsupported proprietary protocol.');
+      setConnectionStatus('real-error');
       setIsConnected(true);
     }
   };
@@ -257,8 +273,8 @@ export function HeartRateCard() {
     setDeviceName('');
     setBluetoothDevice(null);
     
-    // Only save to local storage if it was a real live reading or manual entry
-    if (heartRate && connectionStatus !== 'demo' && connectionStatus !== 'real-simulated') {
+    // Only save to local storage if it was a successful real reading or manual entry
+    if (heartRate && connectionStatus !== 'demo' && connectionStatus !== 'real-error') {
       localStorage.setItem('mindcare_today_hr', heartRate.toString());
     }
     
@@ -278,10 +294,10 @@ export function HeartRateCard() {
         text: 'Demo',
         color: 'bg-muted text-muted-foreground'
       };
-    } else if (connectionStatus === 'real-simulated') {
+    } else if (connectionStatus === 'real-error') {
       return {
-        text: 'Simulated Data',
-        color: 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+        text: 'Read Error',
+        color: 'bg-red-500/20 text-red-700 dark:text-red-300'
       };
     } else if (connectionStatus === 'manual') {
       return {
@@ -299,8 +315,8 @@ export function HeartRateCard() {
   const getConnectionInfo = () => {
     if (connectionStatus === 'demo') {
       return 'Demo Mode';
-    } else if (connectionStatus === 'real-simulated') {
-      return 'Connected • Using simulated data';
+    } else if (connectionStatus === 'real-error') {
+      return 'Connected • Data Blocked by Device';
     } else if (connectionStatus === 'manual') {
       return 'Manual heart rate input';
     } else {
@@ -326,6 +342,185 @@ export function HeartRateCard() {
       toast.error('Please enter a valid heart rate between 30 and 250 BPM.');
     }
   };
+
+  const handleGoogleFitSync = async (isAutoSync = false) => {
+    let token = localStorage.getItem('googleAccessToken');
+    
+    if (!token) {
+      if (isAutoSync) return; // Do not trigger popups automatically
+      try {
+        toast.info('Connecting to Google Fit...');
+        await signInWithGoogle();
+        token = localStorage.getItem('googleAccessToken');
+        if (!token) {
+          toast.error('Could not get access token. Try signing out and back in.');
+          return;
+        }
+      } catch (error) {
+        toast.error('Google Sign-In canceled or failed.');
+        return; // Error is handled by AuthContext
+      }
+    }
+
+    setIsSyncingGoogle(true);
+    try {
+      const now = new Date().getTime();
+      // Add 2 hours to endTime to catch smartwatch clock skew (watches often log slightly into the future)
+      const endTimeMillis = now + (2 * 60 * 60 * 1000); 
+      let startTimeMillis = now - (12 * 60 * 60 * 1000); // Search last 12 hours first for extreme 1-minute precision
+
+      let response = await fetch('https://www.googleapis.com/fitness/v1/users/me/dataset:aggregate', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          "aggregateBy": [{ "dataTypeName": "com.google.heart_rate.bpm" }],
+          "bucketByTime": { "durationMillis": 60000 }, // 1-minute buckets guarantees exact current reading without averaging
+          "startTimeMillis": startTimeMillis,
+          "endTimeMillis": endTimeMillis
+        })
+      });
+
+      if (!response.ok) {
+        let errorDetail = 'Unknown Error';
+        try {
+          const errJson = await response.json();
+          errorDetail = errJson.error?.message || response.statusText;
+        } catch (e) {
+          errorDetail = response.statusText;
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem('googleAccessToken');
+          if (isAutoSync) return;
+          throw new Error(`Google Session Expired (${errorDetail}). Please go to Profile -> Sign Out, then sign back in.`);
+        }
+        if (isAutoSync) return;
+        throw new Error(`Google Fit API Error: ${errorDetail}`);
+      }
+
+      let data = await response.json();
+      let latestBpm = null;
+      let latestTime = null;
+      let historyList: number[] = [];
+
+      const parseData = (apiData: any) => {
+        let pBpm = null;
+        let pTime = null;
+        let pHistMap = new Map<number, number>();
+        if (apiData.bucket) {
+           for (let i = 0; i < apiData.bucket.length; i++) {
+               const bucket = apiData.bucket[i];
+               if (bucket.dataset) {
+                   for (const ds of bucket.dataset) {
+                       if (ds.point && ds.point.length > 0) {
+                           for (let j = 0; j < ds.point.length; j++) {
+                               const point = ds.point[j];
+                               if (point.value && point.value.length > 0) {
+                                   const valObj = point.value[0];
+                                   const val = valObj.fpVal !== undefined ? valObj.fpVal : valObj.intVal;
+                                   if (val && val > 0) { 
+                                       const bpm = Math.round(val);
+                                       const pointTime = point.endTimeNanos ? Number(point.endTimeNanos) / 1000000 : Number(bucket.endTimeMillis);
+                                       pHistMap.set(pointTime, bpm);
+                                       if (!pTime || pointTime > pTime) {
+                                           pTime = pointTime;
+                                           pBpm = bpm;
+                                       }
+                                   }
+                               }
+                           }
+                       }
+                   }
+               }
+           }
+        }
+        // Sort the history by time so the chart goes left-to-right chronologically
+        const sortedTimes = Array.from(pHistMap.keys()).sort((a, b) => a - b);
+        const pHist = sortedTimes.map(t => pHistMap.get(t)!);
+        return { pBpm, pTime, pHist };
+      };
+
+      let parsed = parseData(data);
+      latestBpm = parsed.pBpm;
+      latestTime = parsed.pTime;
+      historyList = parsed.pHist;
+
+      // Fallback: If no data found in the last 12 hours, do a wider 7-day search with 15-minute buckets
+      if (!latestBpm) {
+        startTimeMillis = now - (7 * 24 * 60 * 60 * 1000);
+        response = await fetch('https://www.googleapis.com/fitness/v1/users/me/dataset:aggregate', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            "aggregateBy": [{ "dataTypeName": "com.google.heart_rate.bpm" }],
+            "bucketByTime": { "durationMillis": 900000 }, // 15-minute buckets fits inside the 1000 limit for 7 days
+            "startTimeMillis": startTimeMillis,
+            "endTimeMillis": endTimeMillis
+          })
+        });
+        if (response.ok) {
+          data = await response.json();
+          parsed = parseData(data);
+          latestBpm = parsed.pBpm;
+          latestTime = parsed.pTime;
+          historyList = parsed.pHist;
+        }
+      }
+
+      if (latestBpm) {
+        setHeartRate(latestBpm);
+        localStorage.setItem('mindcare_today_hr', latestBpm.toString());
+        
+        // Populate the chart with actual Google Fit history!
+        setChartData(prev => { 
+          const newChartData = historyList.slice(-20).map((val) => {
+            chartIdCounter.current += 1;
+            return { id: chartIdCounter.current, value: val };
+          });
+          return newChartData.length > 0 ? newChartData : prev;
+        });
+        
+        if (!isAutoSync) {
+            let timeMsg = '';
+            if (latestTime) {
+                const minsAgo = Math.floor((now - latestTime) / 60000);
+                if (minsAgo < 0) timeMsg = ' (Just now)'; // Accounts for clock skew into the future
+                else if (minsAgo <= 2) timeMsg = ' (Just now)';
+                else if (minsAgo < 60) timeMsg = ` (${minsAgo} mins ago)`;
+                else timeMsg = ` (${Math.floor(minsAgo/60)} hrs ago)`;
+            }
+            toast.success(`Successfully synced with Google Fit!${timeMsg}`);
+        }
+        
+        saveHeartRate(latestBpm);
+        setConnectionStatus('manual'); // Show it as a static pulled value
+      } else {
+        if (!isAutoSync) toast.info('No recent heart rate data found in Google Fit. Make sure your watch has synced to the cloud.');
+        console.log('Google Fit API Data Payload:', data);
+      }
+    } catch (error) {
+      if (!isAutoSync) {
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        console.error('Google Fit Sync Error:', error);
+        toast.error(errorMessage || 'Error syncing with Google Fit');
+      }
+    } finally {
+      setIsSyncingGoogle(false);
+    }
+  };
+
+  // Auto-sync with Google Fit on component mount if token exists
+  useEffect(() => {
+    const token = localStorage.getItem('googleAccessToken');
+    const isAutoSyncEnabled = localStorage.getItem('mindcare_google_fit_autosync') === 'true';
+    if (token && isAutoSyncEnabled) {
+      handleGoogleFitSync(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -366,6 +561,15 @@ export function HeartRateCard() {
                 Submit BPM
               </button>
             </div>
+            {/* Google Fit Button (Disconnected State) */}
+            <button
+              onClick={() => handleGoogleFitSync(false)}
+              disabled={isSyncingGoogle}
+              className="w-full mt-3 bg-[#4285F4]/10 text-[#4285F4] border border-[#4285F4]/20 py-3 px-4 rounded-xl hover:bg-[#4285F4]/20 transition-colors flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
+            >
+              <Cloud className="w-5 h-5" />
+              {isSyncingGoogle ? 'Syncing with Google...' : 'Import from Google Fit'}
+            </button>
           </div>
         ) : (
           <div>
@@ -384,12 +588,11 @@ export function HeartRateCard() {
               </div>
             )}
 
-            {/* Proprietary Protocol Info for Real Device with Simulated Data */}
-            {isConnected && connectionStatus === 'real-simulated' && (
-              <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
-                <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                  <strong>ℹ️ Connected to real device!</strong> Your watch uses a proprietary protocol. 
-                  Data is simulated because standard Bluetooth Heart Rate Profile is not supported.
+            {/* Proprietary Protocol Error Banner */}
+            {isConnected && connectionStatus === 'real-error' && (
+              <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl">
+                <p className="text-xs text-red-800 dark:text-red-200 leading-relaxed">
+                  <strong>⚠️ Data Encrypted by Watch.</strong> We successfully paired with your watch, but Redmi devices block third-party apps from reading sensors directly. Please use the <strong>"Submit BPM"</strong> button to sync manually.
                 </p>
               </div>
             )}
@@ -452,6 +655,15 @@ export function HeartRateCard() {
                 Submit BPM
               </button>
             </div>
+            {/* Google Fit Button (Connected State) */}
+            <button
+              onClick={() => handleGoogleFitSync(false)}
+              disabled={isSyncingGoogle}
+              className="w-full mt-3 bg-[#4285F4]/10 text-[#4285F4] border border-[#4285F4]/20 py-2 px-4 rounded-xl hover:bg-[#4285F4]/20 transition-colors flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
+            >
+              <Cloud className="w-4 h-4" />
+              {isSyncingGoogle ? 'Syncing with Google...' : 'Import from Google Fit'}
+            </button>
           </div>
         )}
 

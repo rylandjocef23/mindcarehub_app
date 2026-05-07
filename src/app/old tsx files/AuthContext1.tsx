@@ -10,6 +10,7 @@ import {
   GoogleAuthProvider,
   User as FirebaseUser
 } from 'firebase/auth';
+import { getFirestore, doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, provider } from '../../../firebase.js';
 
 interface User {
@@ -18,6 +19,7 @@ interface User {
   name: string | null;
   photoURL: string | null;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
 }
 
 interface AuthContextType {
@@ -26,8 +28,8 @@ interface AuthContextType {
   googleAccessToken: string | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
+  signInWithGoogle: (isAdminMode?: boolean) => Promise<void>;
+  signUp: (email: string, password: string, name: string, role?: string) => Promise<{ uid: string }>;
   signOut: () => Promise<void>;
 }
 
@@ -39,26 +41,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Helper to determine the user's exact privilege level
+  const getUserRoles = async (firebaseUser: FirebaseUser) => {
+    const isSuperAdmin = firebaseUser.email === 'rylandjocef21@gmail.com'; // System Owner
+    let isAdmin = isSuperAdmin;
+    
+    if (!isSuperAdmin) {
+      try {
+        const db = getFirestore();
+        const userDoc = await getDoc(doc(db, 'users', firebaseUser.uid));
+        if (userDoc.exists() && userDoc.data().role === 'admin') {
+          isAdmin = true;
+        }
+      } catch (error) {
+        console.error('Error fetching role:', error);
+      }
+    }
+    return { isAdmin, isSuperAdmin };
+  };
+
   // Check for existing session on mount using Firebase auth state listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser: FirebaseUser | null) => {
       // Enforce Email Verification: Only log in if verified OR if they used Google Sign-In
+      const is2FAEnabled = localStorage.getItem('mindcare_2fa_enabled') !== 'false';
       const isGoogleAuth = firebaseUser?.providerData.some(p => p.providerId === 'google.com');
-      if (firebaseUser && (firebaseUser.emailVerified || isGoogleAuth)) {
+      if (firebaseUser && (!is2FAEnabled || firebaseUser.emailVerified || isGoogleAuth)) {
         const savedGoogleToken = localStorage.getItem('googleAccessToken');
         if (savedGoogleToken) setGoogleAccessToken(savedGoogleToken);
-        // User is signed in
-        setUser({
-          id: firebaseUser.uid,
-          email: firebaseUser.email,
-          name: firebaseUser.displayName,
-          photoURL: firebaseUser.photoURL,
-          isAdmin: firebaseUser.email === 'rylandjocef21@gmail.com' // Set your admin email here
-        });
         // Get ID token
         firebaseUser.getIdToken().then((token) => {
           setAccessToken(token);
         });
+        
+        // Fetch roles from Firestore and set user
+        getUserRoles(firebaseUser).then((roles) => {
+          setUser({
+            id: firebaseUser.uid,
+            email: firebaseUser.email,
+            name: firebaseUser.displayName,
+            photoURL: firebaseUser.photoURL,
+            isAdmin: roles.isAdmin,
+            isSuperAdmin: roles.isSuperAdmin
+          });
+          setLoading(false);
+        });
+        return; // Skip setting loading false immediately, wait for roles to load
       } else {
         // User is signed out
         setUser(null);
@@ -76,12 +104,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await signInWithEmailAndPassword(auth, email, password);
       const token = await result.user.getIdToken();
       setAccessToken(token);
+      const roles = await getUserRoles(result.user);
       setUser({
         id: result.user.uid,
         email: result.user.email,
         name: result.user.displayName,
         photoURL: result.user.photoURL,
-        isAdmin: result.user.email === 'rylandjocef21@gmail.com'
+        isAdmin: roles.isAdmin,
+        isSuperAdmin: roles.isSuperAdmin
       });
     } catch (error) {
       console.error('Sign in error:', error);
@@ -89,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (isAdminMode: boolean = false) => {
     try {
       const result = await signInWithPopup(auth, provider);
       
@@ -101,12 +131,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const token = await result.user.getIdToken();
       setAccessToken(token);
+      
+      // Ensure Google Sign-In users are added to the database so they can be fetched
+      const db = getFirestore();
+      const userRef = doc(db, 'users', result.user.uid);
+      const userSnap = await getDoc(userRef);
+      
+      if (!userSnap.exists()) {
+        await setDoc(userRef, {
+          name: result.user.displayName || 'Unknown',
+          email: result.user.email || '',
+          role: isAdminMode ? 'pending_admin' : 'user',
+          requestDate: new Date().toLocaleDateString()
+        });
+      }
+
+      const roles = await getUserRoles(result.user);
       setUser({
         id: result.user.uid,
         email: result.user.email,
         name: result.user.displayName,
         photoURL: result.user.photoURL,
-        isAdmin: result.user.email === 'rylandjocef21@gmail.com'
+        isAdmin: roles.isAdmin,
+        isSuperAdmin: roles.isSuperAdmin
       });
       console.log("Google sign-in successful:", result.user);
     } catch (error) {
@@ -115,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, name: string) => {
+  const signUp = async (email: string, password: string, name: string, role: string = 'user') => {
     try {
       // Create user with email and password
       const result = await createUserWithEmailAndPassword(auth, email, password);
@@ -123,11 +170,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Update Firebase Profile with the provided name
       await updateProfile(result.user, { displayName: name });
       
-      // Send the real verification email!
-      await sendEmailVerification(result.user);
-      
-      // Sign them out immediately so they can't access the dashboard until verified
-      await firebaseSignOut(auth);
+      // Save the user to Firestore BEFORE potential sign-out
+      const db = getFirestore();
+      await setDoc(doc(db, 'users', result.user.uid), {
+        name,
+        email,
+        role,
+        requestDate: new Date().toLocaleDateString()
+      }, { merge: true });
+
+      const is2FAEnabled = localStorage.getItem('mindcare_2fa_enabled') !== 'false';
+      if (is2FAEnabled) {
+        // Send the real verification email!
+        await sendEmailVerification(result.user);
+        // Sign them out immediately so they can't access the dashboard until verified
+        await firebaseSignOut(auth);
+      } else {
+        const token = await result.user.getIdToken();
+        setAccessToken(token);
+        const roles = await getUserRoles(result.user);
+        setUser({
+          id: result.user.uid,
+          email: result.user.email,
+          name: name,
+          photoURL: result.user.photoURL,
+          isAdmin: roles.isAdmin,
+          isSuperAdmin: roles.isSuperAdmin
+        });
+      }
+      return { uid: result.user.uid };
     } catch (error) {
       console.error('Sign up error:', error);
       throw error;

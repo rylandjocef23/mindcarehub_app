@@ -83,10 +83,6 @@ export function Dashboard() {
       }
     }
 
-    if (!localStorage.getItem('mindcare_today_hr')) {
-      localStorage.setItem('mindcare_today_hr', '72');
-    }
-
   }, [accessToken]);
 
   const assessmentQuestions = [
@@ -160,7 +156,7 @@ export function Dashboard() {
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-2">
-          <Brain className="w-8 h-8 text-primary" />
+          <img src="/logo.png" alt="MindCare Logo" className="w-8 h-8 object-contain" />
           <h1 className="text-2xl">MindCare</h1>
         </div>
         <p className="text-sm text-muted-foreground">Your Mental Health Companion</p>
@@ -197,9 +193,9 @@ export function Dashboard() {
         </div>
 
         {/* Secondary Column */}
-        <div className="lg:col-span-5 flex flex-col gap-6 h-full">
+        <div className="lg:col-span-5 flex flex-col gap-6 lg:sticky lg:top-6 self-start w-full">
           {/* Quick Tips */}
-          <div className="bg-card rounded-3xl p-6 shadow-sm flex-1">
+          <div className="bg-card rounded-3xl p-6 shadow-sm">
             <h3 className="mb-3">Today's Tip</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">{todaysTip}</p>
           </div>
