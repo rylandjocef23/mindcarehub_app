@@ -19,4 +19,4 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MINDCARE_C34C2 }}
           channelId: pr-${{ github.event.number }}-${{ github.event.pull_request.head.sha }}
-          projectId: mindcarehub_app
+          projectId: mindcare-hub21
