@@ -61,6 +61,11 @@ export function Sidebar({ isExpanded, onToggle }: SidebarProps) {
           );
         })}
       </nav>
+      <div className="mt-auto pt-4 pb-2 flex justify-center overflow-hidden">
+        <span className={`text-[10px] text-muted-foreground font-medium whitespace-nowrap transition-all duration-300 ${isExpanded ? 'max-w-48 opacity-100' : 'max-w-0 opacity-0'}`}>
+          MindCare v1.1.0
+        </span>
+      </div>
     </aside>
   );
 }

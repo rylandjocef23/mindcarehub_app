@@ -318,7 +318,7 @@ app.get("/make-server-f6d2364a/admin/pending", async (c) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
     
     // Security Check: Only allow system owner
-    if (authError || !user || user.email !== 'rylandjocef21@gmail.com') {
+    if (authError || !user || user.email?.toLowerCase() !== '202411435@gordoncollege.edu.ph') {
       return c.json({ error: 'Unauthorized access' }, 403);
     }
 
@@ -351,7 +351,7 @@ app.post("/make-server-f6d2364a/admin/approve", async (c) => {
     const accessToken = c.req.header('Authorization')?.split(' ')[1];
     const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
     
-    if (authError || !user || user.email !== 'rylandjocef21@gmail.com') {
+    if (authError || !user || user.email?.toLowerCase() !== '202411435@gordoncollege.edu.ph') {
       return c.json({ error: 'Unauthorized access' }, 403);
     }
 
@@ -384,7 +384,7 @@ app.post("/make-server-f6d2364a/admin/reject", async (c) => {
     const accessToken = c.req.header('Authorization')?.split(' ')[1];
     const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
     
-    if (authError || !user || user.email !== 'rylandjocef21@gmail.com') {
+    if (authError || !user || user.email?.toLowerCase() !== '202411435@gordoncollege.edu.ph') {
       return c.json({ error: 'Unauthorized access' }, 403);
     }
 

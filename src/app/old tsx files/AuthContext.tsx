@@ -8,6 +8,7 @@ import {
   updateProfile,
   onAuthStateChanged,
   GoogleAuthProvider,
+  linkWithPopup,
   User as FirebaseUser
 } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc } from 'firebase/firestore';
@@ -32,6 +33,7 @@ interface AuthContextType {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ isAdmin: boolean; isSuperAdmin: boolean; isPendingAdmin: boolean; isRejected: boolean }>;
   signInWithGoogle: (isAdminMode?: boolean) => Promise<{ isAdmin: boolean; isSuperAdmin: boolean; isPendingAdmin: boolean; isRejected: boolean }>;
+  connectGoogleFit: () => Promise<void>;
   signUp: (email: string, password: string, name: string, role?: string) => Promise<{ uid: string }>;
   signOut: () => Promise<void>;
   updateUserProfile: (updates: Partial<User>) => void;
@@ -47,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Helper to determine the user's exact privilege level
   const getUserRoles = async (firebaseUser: FirebaseUser) => {
-    const isSuperAdmin = firebaseUser.email === 'rylandjocef21@gmail.com'; // System Owner
+    const isSuperAdmin = firebaseUser.email?.toLowerCase() === '202411435@gordoncollege.edu.ph'; // System Owner
     let isAdmin = isSuperAdmin;
     let isPendingAdmin = false;
     let isRejected = false;
@@ -62,8 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const data = userDoc.data();
         const role = data.role;
         if (role === 'admin') isAdmin = true;
-        if (role === 'pending_admin') isPendingAdmin = true;
-        if (role === 'rejected') isRejected = true;
+        if (role === 'pending_admin' && !isSuperAdmin) isPendingAdmin = true;
+        if (role === 'rejected' && !isSuperAdmin) isRejected = true;
         if ('photoURL' in data) {
           dbPhotoURL = data.photoURL;
         }
@@ -126,6 +128,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsubscribe();
   }, []);
 
+  const ALLOWED_DOMAIN = '@gordoncollege.edu.ph';
+  const SUPER_ADMIN = '202411435@gordoncollege.edu.ph';
+
   const signIn = async (email: string, password: string) => {
     try {
       const result = await signInWithEmailAndPassword(auth, email, password);
@@ -160,8 +165,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = async (isAdminMode: boolean = false) => {
     try {
-      const result = await signInWithPopup(auth, provider);
+      // Create a completely fresh provider instance to bypass Firebase token caching
+      const freshProvider = new GoogleAuthProvider();
       
+      // Optional: Give a hint to the Google consent screen to prefer this domain
+      freshProvider.setCustomParameters({ 
+        prompt: 'consent select_account',
+        hd: 'gordoncollege.edu.ph' 
+      });
+      freshProvider.addScope('profile');
+      freshProvider.addScope('https://www.googleapis.com/auth/fitness.heart_rate.read');
+      
+      const result = await signInWithPopup(auth, freshProvider);
+      
+      // Enforce domain policy
+      if (!result.user.email?.toLowerCase().endsWith(ALLOWED_DOMAIN.toLowerCase())) {
+        await firebaseSignOut(auth);
+        throw new Error(`Access Denied: Only ${ALLOWED_DOMAIN} email addresses are allowed.`);
+      }
+
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (credential?.accessToken) {
         setGoogleAccessToken(credential.accessToken);
@@ -205,8 +227,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const connectGoogleFit = async () => {
+    try {
+      const freshProvider = new GoogleAuthProvider();
+      freshProvider.setCustomParameters({ prompt: 'consent select_account' });
+      // CRITICAL: No domain restriction here! This allows users to link a personal 
+      // @gmail.com account where their smartwatch data actually lives.
+      freshProvider.addScope('profile');
+      freshProvider.addScope('https://www.googleapis.com/auth/fitness.heart_rate.read');
+      
+      if (auth.currentUser) {
+        const hasGoogleProvider = auth.currentUser.providerData.some(p => p.providerId === 'google.com');
+        
+        if (!hasGoogleProvider) {
+          // If logged in via Email/Password, safely link the personal Google account to this profile
+          const result = await linkWithPopup(auth.currentUser, freshProvider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          if (credential?.accessToken) {
+            setGoogleAccessToken(credential.accessToken);
+            localStorage.setItem('googleAccessToken', credential.accessToken);
+          }
+        } else {
+          // Prevent Firebase from swapping the user's school account with their personal account
+          throw new Error('To link a personal Google Fit account, please Sign Out and log back in using your Email and Password instead of the Google button.');
+        }
+      }
+    } catch (error: any) {
+      console.error('Google Fit connection error:', error);
+      throw error;
+    }
+  };
+
   const signUp = async (email: string, password: string, name: string, role: string = 'user') => {
     try {
+      if (!email.toLowerCase().endsWith(ALLOWED_DOMAIN.toLowerCase())) {
+        throw new Error(`Registration restricted: Please use your ${ALLOWED_DOMAIN} email.`);
+      }
+      
+      // Enforce strong password requirements: Min 8 characters, 1 uppercase, 1 lowercase, 1 number
+      const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+      if (!passwordRegex.test(password)) {
+        throw new Error('Password must be at least 8 characters long, with at least one uppercase letter, one lowercase letter, and one number.');
+      }
+
       const db = getFirestore();
       const usernameKey = name.trim().toLowerCase();
       
@@ -242,7 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Send the real verification email!
         await sendEmailVerification(result.user);
         // Sign them out immediately so they can't access the dashboard until verified
-        await firebaseSignOut(auth);
+        await signOut();
       } else {
         const token = await result.user.getIdToken();
         setAccessToken(token);
@@ -273,6 +336,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAccessToken(null);
       setGoogleAccessToken(null);
       localStorage.removeItem('googleAccessToken');
+      
+      // Preserve mindcare local state to ensure status persists across sign-ins
+      const preservedData: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith('mindcare_') || key === 'theme' || key === 'connected_device')) {
+          preservedData[key] = localStorage.getItem(key) as string;
+        }
+      }
+      
+      localStorage.clear();
+      
+      // Restore preserved data
+      Object.entries(preservedData).forEach(([key, value]) => {
+        localStorage.setItem(key, value);
+      });
     } catch (error) {
       console.error('Sign out error:', error);
       throw error;
@@ -280,7 +359,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, accessToken, googleAccessToken, loading, signIn, signInWithGoogle, signUp, signOut, updateUserProfile }}>
+    <AuthContext.Provider value={{ user, accessToken, googleAccessToken, loading, signIn, signInWithGoogle, connectGoogleFit, signUp, signOut, updateUserProfile }}>
       {children}
     </AuthContext.Provider>
   );

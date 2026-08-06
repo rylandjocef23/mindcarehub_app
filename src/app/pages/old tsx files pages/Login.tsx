@@ -107,8 +107,9 @@ export function Login() {
       }
       toast.success('Google sign-in successful!');
       navigate('/');
-    } catch (error: any) {
-      toast.error(error.message || 'Google sign-in failed');
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      toast.error(errorMessage || 'Google sign-in failed');
     }
   };
 

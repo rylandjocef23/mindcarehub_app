@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Bot, Sparkles, Plus, History, X, MessageSquare } from 'lucide-react';
+import { Send, Bot, Sparkles, Plus, History, X, MessageSquare, Trash2 } from 'lucide-react';
 
 type Message = {
   id: string;
@@ -93,6 +93,11 @@ export function Chat() {
   const getAIResponse = (userMessage: string): string => {
     const lowerMessage = userMessage.toLowerCase();
     
+    // Profanity Filter
+    if (lowerMessage.match(/\b(fuck|shit|bitch|asshole|cunt|dick|pussy|bastard|slut|whore|motherfucker)\b/)) {
+      return "I'm here to help and support you, but I ask that we keep our conversation respectful. Please refrain from using profanity so I can better assist you.";
+    }
+    
     if (lowerMessage.includes('heartrate') || lowerMessage.includes('heart rate')) {
       const hr = parseInt(localStorage.getItem('mindcare_today_hr') || '0', 10);
       if (hr > 0) {
@@ -124,6 +129,50 @@ export function Chat() {
       return `You have ${checkIns} check-in${checkIns === 1 ? '' : 's'} so far! Taking the daily assessment regularly is a wonderful step toward self-awareness and mindfulness.`;
     }
 
+    // --- THERAPEUTIC & CBT-INSPIRED RESPONSES ---
+
+    // Severe distress / Crisis (High Priority)
+    if (lowerMessage.match(/(depress|hopeless|give up|giving up|pointless|worthless|suicide|die|kill myself|hurting too much)/)) {
+      return "CRISIS ALERT: I hear how much pain you're in, and your life has immense value. Because I am an AI, I cannot provide the emergency professional help you deserve right now.\n\nEMERGENCY CONTACTS:\n• Immediate Emergency: 911\n• Gordon College Main: (047) 222-4080\n• GC Security Services: (047) 222-4080 (Local 100)\n• GC College Clinic: (047) 222-4080 (Local 317)\n• NCMH Crisis Hotline: 1553 or 0917-899-8727\n\nPlease reach out to them or a trusted friend immediately. You don't have to carry this alone. 💙";
+    }
+    // Panic / Panic Attacks
+    if (lowerMessage.match(/(panic|freaking out|can't breathe|heart racing)/)) {
+      return "You are safe. I am right here with you, and this feeling will pass. Let's try to ground your body: take a slow, deep breath through your nose for 4 seconds... hold it for 4 seconds... and exhale slowly through your mouth for 6 seconds. You are going to be okay.";
+    }
+    // Overwhelmed / Cognitive Overload
+    if (lowerMessage.match(/(overwhelm|too much|cannot handle|can't handle|stressing me out)/)) {
+      return "It is completely normal to feel overwhelmed when everything piles up at once. Let's pause for a moment. Instead of looking at the whole mountain, can we pick just ONE small thing to focus on right now? Breaking things down makes them much more manageable.";
+    }
+    // Anger / Frustration
+    if (lowerMessage.match(/(angry|mad|furious|frustrated|hate)/)) {
+      return "It sounds like you're feeling incredibly frustrated right now. Anger is a valid emotion, and it's okay to feel it. Try taking a step back from whatever is causing this, or channel that energy into a brisk walk. How does your body feel right now?";
+    }
+    // Grief / Loss
+    if (lowerMessage.match(/(grief|loss|died|passed away|miss them)/)) {
+      return "I am so deeply sorry for your loss. Grief is a heavy burden, and there is no 'right' way or timeline to process it. Please be gentle with yourself, and allow yourself the space and grace to feel whatever comes up.";
+    }
+    // Explicitly asking about therapy
+    if (lowerMessage.match(/(therapist|therapy|counseling|counselor)/)) {
+      return "While I am designed to offer supportive, therapy-inspired techniques (like mindfulness and CBT exercises), I am an AI companion and not a licensed therapist. If you're looking for deeper, structured support, I highly encourage connecting with your campus counseling center or a professional therapist.";
+    }
+
+    // Health / Medical advice catch-all
+    if (lowerMessage.match(/(sick|pain|headache|ill|doctor|hospital|medical|health concern|hurt)/)) {
+      return "I'm sorry you're not feeling well physically. While I can help you track your daily wellness and manage stress, I'm an AI and not a medical professional. If you are experiencing physical pain, illness, or a serious health concern, please consider reaching out to a doctor or your campus health clinic.";
+    }
+    // Exercise & Fitness
+    if (lowerMessage.match(/(exercise|workout|fitness|run|gym|active)/)) {
+      return "Physical activity is fantastic for your mental health! Even a 15-minute walk can boost your mood by releasing endorphins and lowering stress. How are you incorporating movement into your day?";
+    }
+    // Diet & Nutrition
+    if (lowerMessage.match(/(diet|food|eat|hungry|meal|water)/)) {
+      return "Nutrition plays a huge role in how we feel mentally. Staying hydrated and eating balanced meals can help stabilize your energy and mood. Make sure you're treating your body kindly today!";
+    }
+    // Loneliness & Social
+    if (lowerMessage.match(/(lonely|alone|friends|isolated)/)) {
+      return "Feeling lonely can be really heavy. Please know you're not alone in feeling this way. Sometimes it helps to reach out to a classmate, a family member, or join a campus group. I'm always here to chat with you too. 💙";
+    }
+
     if (lowerMessage.includes('anxious') || lowerMessage.includes('anxiety')) {
       return "I understand you're feeling anxious. Try the 5-4-3-2-1 grounding technique: Name 5 things you see, 4 you can touch, 3 you hear, 2 you smell, and 1 you taste. Would you like to try it together?";
     }
@@ -140,7 +189,7 @@ export function Chat() {
       return "You're very welcome! I'm always here to support you. Remember, taking care of your mental health is a sign of strength. 💙";
     }
     
-    return "I'm here to listen and support you. Can you tell me more about what's on your mind? Remember, you can also check your heart rate data from your smartwatch to see how your body is responding.";
+    return "I'm still learning and might not understand everything perfectly yet. I'm best at discussing stress, anxiety, sleep, general wellness, or checking your daily stats like your heart rate and streak. Could you tell me a bit more about how you're feeling?";
   };
 
   const processMessage = (text: string) => {
@@ -225,6 +274,37 @@ export function Chat() {
     setSessions(prev => [newSession, ...prev].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()));
     setCurrentSessionId(newSession.id);
     setShowHistory(false);
+  };
+
+  const handleDeleteSession = (e: React.MouseEvent, sessionId: string) => {
+    e.stopPropagation();
+    
+    const sessionToDelete = sessions.find(s => s.id === sessionId);
+    if (sessionToDelete && window.confirm(`Are you sure you want to delete "${sessionToDelete.title}"?`)) {
+      setSessions(prev => {
+        const filtered = prev.filter(s => s.id !== sessionId);
+        
+        if (filtered.length === 0) {
+          const newSession: ChatSession = {
+            id: Date.now().toString(),
+            title: 'New Conversation',
+            messages: [{
+              id: Date.now().toString(),
+              text: "Hello! I'm Mio! your Mental Health companion bot. How are you feeling today?",
+              sender: 'ai',
+              timestamp: new Date(),
+            }],
+            updatedAt: new Date()
+          };
+          setCurrentSessionId(newSession.id);
+          return [newSession];
+        }
+        if (sessionId === currentSessionId) {
+          setCurrentSessionId(filtered[0].id);
+        }
+        return filtered;
+      });
+    }
   };
 
   return (
@@ -351,6 +431,9 @@ export function Chat() {
             <Send className="w-5 h-5" />
           </button>
         </div>
+        <p className="text-[10px] text-muted-foreground text-center mt-3 pt-2 border-t border-border/50 leading-relaxed">
+          Mio is an AI companion. Responses are generated algorithmically and should not replace professional medical or psychological advice.
+        </p>
       </div>
 
       {/* History Drawer */}
@@ -375,26 +458,37 @@ export function Chat() {
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-2">
               {sessions.map(session => (
-                <button
+                <div
                   key={session.id}
-                  onClick={() => {
-                    setCurrentSessionId(session.id);
-                    setShowHistory(false);
-                  }}
-                  className={`w-full text-left p-3 rounded-xl transition-colors flex flex-col gap-1 ${
+                  className={`w-full flex items-center justify-between p-2 rounded-xl transition-colors ${
                     session.id === currentSessionId 
                       ? 'bg-primary/10 text-primary' 
                       : 'hover:bg-muted'
                   }`}
                 >
-                  <span className="font-medium text-sm flex items-center gap-2">
-                    <MessageSquare className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{session.title}</span>
-                  </span>
-                  <span className="text-xs text-muted-foreground truncate">
-                    {session.updatedAt.toLocaleDateString()} {session.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </button>
+                  <button
+                    onClick={() => {
+                      setCurrentSessionId(session.id);
+                      setShowHistory(false);
+                    }}
+                    className="flex-1 text-left flex flex-col gap-1 min-w-0 pr-2"
+                  >
+                    <span className="font-medium text-sm flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{session.title}</span>
+                    </span>
+                    <span className="text-xs opacity-70 truncate">
+                      {session.updatedAt.toLocaleDateString()} {session.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </button>
+                  <button 
+                    onClick={(e) => handleDeleteSession(e, session.id)}
+                    className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors shrink-0"
+                    title="Delete Conversation"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

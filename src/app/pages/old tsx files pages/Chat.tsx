@@ -68,7 +68,8 @@ export function Chat() {
     }];
   });
 
-  const [currentSessionId, setCurrentSessionId] = useState<string>(sessions[0]?.id);
+  const [currentSessionId, setCurrentSessionId] = useState<string>(sessions[0]?.id || '');
+  const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -139,7 +140,7 @@ export function Chat() {
       return "You're very welcome! I'm always here to support you. Remember, taking care of your mental health is a sign of strength. 💙";
     }
     
-    return "I'm here to listen and support you. Can you tell me more about what's on your mind? Remember, you can also check your heart rate data from your smartwatch to see how your body is responding.";
+    return "I'm sorry, I'm not sure how to respond to that. I'm best at providing support for feelings like 'stress' or 'anxiety', or I can retrieve your wellness data like 'heart rate' and 'wellness score'. Could you try rephrasing?";
   };
 
   const processMessage = (text: string) => {
@@ -350,6 +351,9 @@ export function Chat() {
             <Send className="w-5 h-5" />
           </button>
         </div>
+        <p className="text-[10px] text-muted-foreground text-center mt-3 pt-2 border-t border-border/50 leading-relaxed">
+          Mio is an AI companion. Responses are generated algorithmically and should not replace professional medical or psychological advice.
+        </p>
       </div>
 
       {/* History Drawer */}

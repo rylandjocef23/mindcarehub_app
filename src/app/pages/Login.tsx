@@ -23,6 +23,10 @@ export function Login() {
   const navigate = useNavigate();
   const { signIn, signUp, signInWithGoogle, signOut } = useAuth();
 
+  const hasMinLength = password.length >= 8 && password.length <= 20;
+  const hasLetter = /[a-zA-Z]/.test(password);
+  const hasNumber = /\d/.test(password);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -142,6 +146,12 @@ export function Login() {
               {step === 1 ? (isSignUp ? (isAdminMode ? 'Register to manage users' : 'Sign up to get started') : 'Sign in to continue') : step === 2 ? `We need to verify ${email}` : 'Your admin account is under review'}
             </p>
           </div>
+          
+          {step === 1 && isSignUp && (
+            <div className="text-xs text-muted-foreground mb-6 bg-primary/5 p-3 rounded-xl border border-primary/10">
+              <p><strong>Note:</strong> Registration is restricted strictly to <span className="font-medium text-primary">@gordoncollege.edu.ph</span> domain emails.</p>
+            </div>
+          )}
 
           {step === 1 && (
           <>
@@ -161,6 +171,12 @@ export function Login() {
                 Administrator
               </button>
             </div>
+
+            {isAdminMode && isSignUp && (
+              <div className="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 p-3 rounded-xl mb-4 text-center">
+                Admin accounts require manual approval from the System Owner. You will need to submit a Government ID after registration.
+              </div>
+            )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
@@ -217,6 +233,16 @@ export function Login() {
               {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
               </div>
+              {isSignUp && (
+                <div className="text-[11px] mt-2 px-1 space-y-1">
+                  <p className={hasMinLength ? "text-green-500" : "text-muted-foreground flex items-center gap-1"}>
+                    {hasMinLength ? "✓" : "○"} 8 to 20 characters
+                  </p>
+                  <p className={hasLetter && hasNumber ? "text-green-500" : "text-muted-foreground flex items-center gap-1"}>
+                    {hasLetter && hasNumber ? "✓" : "○"} At least 1 letter and 1 number
+                  </p>
+                </div>
+              )}
             </div>
 
             {isSignUp && (

@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { Heart, Bluetooth, BluetoothConnected, Watch, Activity, Cloud } from 'lucide-react';
+import { Heart, Bluetooth, BluetoothConnected, Watch, Activity, Cloud, Loader2 } from 'lucide-react';
 import { LineChart, Line, ResponsiveContainer, YAxis } from 'recharts';
 import { BluetoothDeviceScanner } from './BluetoothDeviceScanner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
-import { getFirestore, doc, updateDoc, setDoc } from 'firebase/firestore';
+import { getFirestore, doc, updateDoc, setDoc, getDoc } from 'firebase/firestore';
 import { projectId } from '/utils/supabase/info';
 
 export function HeartRateCard() {
-  const { user, accessToken, googleAccessToken, signInWithGoogle } = useAuth();
+  const { user, accessToken, googleAccessToken, connectGoogleFit } = useAuth();
   const [heartRate, setHeartRate] = useState<number | null>(() => {
     const currentDay = localStorage.getItem('mindcare_current_day');
     const todayStr = new Date().toDateString();
@@ -34,8 +34,42 @@ export function HeartRateCard() {
   const chartIdCounter = useRef(0);
   const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
 
+  const [hrSource, setHrSource] = useState<'bluetooth' | 'google_fit' | 'manual' | null>(() => {
+    const currentDay = localStorage.getItem('mindcare_current_day');
+    const todayStr = new Date().toDateString();
+    if (currentDay !== todayStr) {
+      return null;
+    }
+    return localStorage.getItem('mindcare_hr_source') as any || null;
+  });
+
+  const [googleFitSyncTime, setGoogleFitSyncTime] = useState<number | null>(() => {
+    const currentDay = localStorage.getItem('mindcare_current_day');
+    const todayStr = new Date().toDateString();
+    if (currentDay !== todayStr) {
+      return null;
+    }
+    const saved = localStorage.getItem('mindcare_google_fit_time');
+    return saved ? parseInt(saved, 10) : null;
+  });
+
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick(t => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const getGoogleFitTimeText = () => {
+    if (!googleFitSyncTime) return 'Synced recently';
+    const minsAgo = Math.floor((new Date().getTime() - googleFitSyncTime) / 60000);
+    if (minsAgo < 0) return 'Imported just now';
+    if (minsAgo <= 2) return 'Imported just now';
+    if (minsAgo < 60) return `Last import: ${minsAgo} mins ago`;
+    return `Last import: ${Math.floor(minsAgo / 60)} hrs ago`;
+  };
+
   // Save heart rate to backend whenever it changes
-  const saveHeartRate = async (hr: number) => {
+  const saveHeartRate = async (hr: number, source: 'bluetooth' | 'google_fit' | 'manual' = 'manual') => {
     if (!user) return;
 
     try {
@@ -43,7 +77,8 @@ export function HeartRateCard() {
       // Save the latest heart rate to the user's Firebase document
       await setDoc(doc(db, 'users', user.id), {
         latestHeartRate: hr,
-        lastHrSync: new Date().toISOString()
+        lastHrSync: new Date().toISOString(),
+        hrSource: source
       }, { merge: true });
       
       // Also push heart rate updates to Supabase backend activity log
@@ -64,6 +99,44 @@ export function HeartRateCard() {
       console.error('Failed to save heart rate:', error);
     }
   };
+
+  // Restore heart rate from Cloud if available and missing locally
+  useEffect(() => {
+    const restoreCloudData = async () => {
+      if (!user || heartRate !== null) return;
+      
+      try {
+        const db = getFirestore();
+        const userDoc = await getDoc(doc(db, 'users', user.id));
+        
+        if (userDoc.exists()) {
+          const data = userDoc.data();
+          if (data.latestHeartRate && data.lastHrSync) {
+            const syncDate = new Date(data.lastHrSync).toDateString();
+            const today = new Date().toDateString();
+            
+            // If they have a reading synced today, restore it to this device
+            if (syncDate === today) {
+              setHeartRate(data.latestHeartRate);
+              localStorage.setItem('mindcare_today_hr', data.latestHeartRate.toString());
+              localStorage.setItem('mindcare_current_day', today);
+              
+              if (data.hrSource) {
+                setHrSource(data.hrSource);
+                localStorage.setItem('mindcare_hr_source', data.hrSource);
+              }
+              
+              setConnectionStatus('manual'); // Show as a static pulled value until a device is connected
+            }
+          }
+        }
+      } catch (error) {
+        console.error("Failed to restore cloud heart rate:", error);
+      }
+    };
+    
+    restoreCloudData();
+  }, [user, heartRate]);
 
   // Simulate heart rate data when connected
   useEffect(() => {
@@ -101,6 +174,7 @@ export function HeartRateCard() {
     setBluetoothDevice(device);
     setIsDemoMode(false);
     setIsRealDevice(true);
+    setConnectionStatus('real-active');
     
     try {
       // Connect to the device that was already selected by the user
@@ -237,7 +311,9 @@ export function HeartRateCard() {
               return [...prev, newPoint].slice(-20);
             });
             setConnectionStatus('real-active');
-            saveHeartRate(hr);
+          saveHeartRate(hr, 'bluetooth');
+            localStorage.setItem('mindcare_today_hr', hr.toString());
+            localStorage.setItem('mindcare_hr_timestamp', new Date().getTime().toString());
           } else {
             console.log('Invalid heart rate value:', hr, '- Raw data:', new Uint8Array(value.buffer));
           }
@@ -276,6 +352,9 @@ export function HeartRateCard() {
     // Only save to local storage if it was a successful real reading or manual entry
     if (heartRate && connectionStatus !== 'demo' && connectionStatus !== 'real-error') {
       localStorage.setItem('mindcare_today_hr', heartRate.toString());
+      setHrSource('bluetooth');
+      localStorage.setItem('mindcare_hr_source', 'bluetooth');
+      localStorage.setItem('mindcare_hr_timestamp', new Date().getTime().toString());
     }
     
     // Revert the display back to the actual saved account data (or clear it)
@@ -330,14 +409,14 @@ export function HeartRateCard() {
     if (bpm >= 30 && bpm <= 250) {
       localStorage.setItem('mindcare_today_hr', bpm.toString());
       setHeartRate(bpm);
-      setChartData(prev => {
-        chartIdCounter.current += 1;
-        return [...prev, { id: chartIdCounter.current, value: bpm }].slice(-20);
-      });
+      setChartData([]); // Do not show a chart for manual entry
+      setHrSource('manual');
+      localStorage.setItem('mindcare_hr_source', 'manual');
+      localStorage.setItem('mindcare_hr_timestamp', new Date().getTime().toString());
       setShowBpmDialog(false);
       setBpmInput('');
       toast.success('Smartwatch BPM synced successfully!');
-      saveHeartRate(bpm);
+      saveHeartRate(bpm, 'manual');
     } else {
       toast.error('Please enter a valid heart rate between 30 and 250 BPM.');
     }
@@ -350,14 +429,14 @@ export function HeartRateCard() {
       if (isAutoSync) return; // Do not trigger popups automatically
       try {
         toast.info('Connecting to Google Fit...');
-        await signInWithGoogle();
+        await connectGoogleFit();
         token = localStorage.getItem('googleAccessToken');
         if (!token) {
           toast.error('Could not get access token. Try signing out and back in.');
           return;
         }
-      } catch (error) {
-        toast.error('Google Sign-In canceled or failed.');
+      } catch (error: any) {
+        toast.error(error.message || 'Google Sign-In canceled or failed.');
         return; // Error is handled by AuthContext
       }
     }
@@ -471,17 +550,28 @@ export function HeartRateCard() {
       }
 
       if (latestBpm) {
+        const hasLocalHr = !!localStorage.getItem('mindcare_today_hr');
+        const localTimestamp = parseInt(localStorage.getItem('mindcare_hr_timestamp') || '0', 10);
+        
+        // If we have a local reading that is newer than Google Fit's data, don't overwrite it
+        if (hasLocalHr && (!latestTime || latestTime < localTimestamp)) {
+          if (!isAutoSync) {
+             toast.info('Google Fit data is older than your current reading.');
+          }
+          return;
+        }
+
         setHeartRate(latestBpm);
         localStorage.setItem('mindcare_today_hr', latestBpm.toString());
+        localStorage.setItem('mindcare_hr_timestamp', (latestTime || now).toString());
+        setChartData([]); // Do not show a chart for Google Fit imports
         
-        // Populate the chart with actual Google Fit history!
-        setChartData(prev => { 
-          const newChartData = historyList.slice(-20).map((val) => {
-            chartIdCounter.current += 1;
-            return { id: chartIdCounter.current, value: val };
-          });
-          return newChartData.length > 0 ? newChartData : prev;
-        });
+        setHrSource('google_fit');
+        localStorage.setItem('mindcare_hr_source', 'google_fit');
+        if (latestTime) {
+          setGoogleFitSyncTime(latestTime);
+          localStorage.setItem('mindcare_google_fit_time', latestTime.toString());
+        }
         
         if (!isAutoSync) {
             let timeMsg = '';
@@ -495,7 +585,7 @@ export function HeartRateCard() {
             toast.success(`Successfully synced with Google Fit!${timeMsg}`);
         }
         
-        saveHeartRate(latestBpm);
+        saveHeartRate(latestBpm, 'google_fit');
         setConnectionStatus('manual'); // Show it as a static pulled value
       } else {
         if (!isAutoSync) toast.info('No recent heart rate data found in Google Fit. Make sure your watch has synced to the cloud.');
@@ -547,11 +637,13 @@ export function HeartRateCard() {
             
             <div className="flex flex-col sm:flex-row gap-3 w-full">
               <button
+                disabled
                 onClick={() => setIsScannerOpen(true)}
-                className="flex-1 bg-primary text-primary-foreground py-3 px-4 rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2 text-sm font-medium"
+                className="flex-1 bg-primary text-primary-foreground py-3 px-4 rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Coming in a future update"
               >
                 <Bluetooth className="w-5 h-5" />
-                Connect Watch
+                Connect Watch (Phone Only)
               </button>
               <button
                 onClick={() => setShowBpmDialog(true)}
@@ -567,14 +659,14 @@ export function HeartRateCard() {
               disabled={isSyncingGoogle}
               className="w-full mt-3 bg-[#4285F4]/10 text-[#4285F4] border border-[#4285F4]/20 py-3 px-4 rounded-xl hover:bg-[#4285F4]/20 transition-colors flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
             >
-              <Cloud className="w-5 h-5" />
+              {isSyncingGoogle ? <Loader2 className="w-5 h-5 animate-spin" /> : <Cloud className="w-5 h-5" />}
               {isSyncingGoogle ? 'Syncing with Google...' : 'Import from Google Fit'}
             </button>
           </div>
         ) : (
           <div>
             {/* Device Info */}
-            {isConnected && deviceName && (
+            {isConnected && deviceName ? (
               <div className="flex items-center gap-3 mb-4 p-3 bg-primary/5 rounded-xl">
                 <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                   <Watch className="w-5 h-5 text-primary" />
@@ -586,7 +678,19 @@ export function HeartRateCard() {
                   </p>
                 </div>
               </div>
-            )}
+            ) : (!isConnected && heartRate && hrSource === 'google_fit') ? (
+              <div className="flex items-center gap-3 mb-4 p-3 bg-[#4285F4]/5 border border-[#4285F4]/20 rounded-xl">
+                <div className="w-10 h-10 rounded-lg bg-[#4285F4]/10 flex items-center justify-center">
+                  <Cloud className="w-5 h-5 text-[#4285F4]" />
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-[#4285F4] dark:text-[#8ab4f8]">Google Fit</p>
+                  <p className="text-xs text-[#4285F4]/80 dark:text-[#8ab4f8]/80">
+                    {getGoogleFitTimeText()}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             {/* Proprietary Protocol Error Banner */}
             {isConnected && connectionStatus === 'real-error' && (
@@ -597,7 +701,7 @@ export function HeartRateCard() {
               </div>
             )}
 
-            {!isConnected && heartRate && (
+            {!isConnected && heartRate && hrSource !== 'google_fit' && (
               <div className="flex items-center justify-center mb-4 mt-2">
                 <span className="text-xs px-3 py-1 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20 font-medium">
                   Last Synced BPM
@@ -612,7 +716,7 @@ export function HeartRateCard() {
               <p className="text-sm text-muted-foreground">BPM</p>
             </div>
 
-            {chartData.length > 0 && (
+            {chartData.length > 1 && isConnected && (
               <div className="h-24 -mx-2 mb-4">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartData}>
@@ -623,6 +727,7 @@ export function HeartRateCard() {
                       stroke="#6495ED"
                       strokeWidth={2}
                       dot={false}
+                      activeDot={false}
                       isAnimationActive={false}
                     />
                   </LineChart>
@@ -640,11 +745,13 @@ export function HeartRateCard() {
                 </button>
               ) : (
                 <button
+                  disabled
                   onClick={() => setIsScannerOpen(true)}
-                  className="flex-1 bg-primary/10 text-primary py-2 px-4 rounded-xl text-sm hover:bg-primary/20 transition-colors flex items-center justify-center gap-2 font-medium"
+                  className="flex-1 bg-primary/10 text-primary py-2 px-4 rounded-xl text-sm hover:bg-primary/20 transition-colors flex items-center justify-center gap-2 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Coming in a future update"
                 >
                   <Bluetooth className="w-4 h-4" />
-                  Connect Watch
+                  Connect Watch (Phone Only)
                 </button>
               )}
               <button
@@ -661,7 +768,7 @@ export function HeartRateCard() {
               disabled={isSyncingGoogle}
               className="w-full mt-3 bg-[#4285F4]/10 text-[#4285F4] border border-[#4285F4]/20 py-2 px-4 rounded-xl hover:bg-[#4285F4]/20 transition-colors flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
             >
-              <Cloud className="w-4 h-4" />
+              {isSyncingGoogle ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
               {isSyncingGoogle ? 'Syncing with Google...' : 'Import from Google Fit'}
             </button>
           </div>
@@ -681,11 +788,17 @@ export function HeartRateCard() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Manual BPM Sync</DialogTitle>
-            <DialogDescription>Enter your current heart rate from your smartwatch.</DialogDescription>
+            <DialogDescription>Enter your current heartbeats from your smartwatch or measure it manually.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleManualBpmSubmit} className="space-y-4 py-4">
+            <div className="bg-blue-500/10 border border-blue-500/20 p-3 rounded-xl mb-2">
+              <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mb-1">How to measure manually:</p>
+              <p className="text-xs text-blue-700/80 dark:text-blue-200/80 leading-relaxed">
+                Place two fingers on the inside of your wrist or neck. Count the pulses you feel for <strong>15 seconds</strong>, then multiply that number by <strong>4</strong> to get your total BPM.
+              </p>
+            </div>
             <div>
-              <label className="text-sm font-medium mb-2 block">Heart Rate (BPM)</label>
+              <label className="text-sm font-medium mb-2 block">Beats Per Minute (BPM)</label>
               <input
                 type="number"
                 value={bpmInput}

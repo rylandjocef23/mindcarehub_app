@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Navigate } from 'react-router';
 import { Sidebar } from './Sidebar';
 import { BottomNav } from './BottomNav';
@@ -65,6 +65,18 @@ export function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const [uploadingId, setUploadingId] = useState(false);
   const govIdInputRef = useRef<HTMLInputElement>(null);
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+       window.removeEventListener('online', handleOnline);
+       window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const handleGovIdChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -183,7 +195,12 @@ export function ProtectedLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
+      {isOffline && (
+        <div className="bg-destructive text-destructive-foreground text-center py-2 text-xs font-medium z-[100] w-full shadow-sm px-4">
+          ⚠️ You are currently offline. AI Chat, Google Fit sync, and cloud saves require an internet connection.
+        </div>
+      )}
       <Sidebar isExpanded={isSidebarExpanded} onToggle={() => setIsSidebarExpanded(!isSidebarExpanded)} />
       <main className={`min-h-screen transition-all duration-300 ${isSidebarExpanded ? 'md:ml-64' : 'md:ml-20'}`}>
         {children}
@@ -197,6 +214,18 @@ export function ProtectedLayout({ children }: { children: React.ReactNode }) {
 
 export function PublicRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+       window.removeEventListener('online', handleOnline);
+       window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -213,5 +242,14 @@ export function PublicRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/" replace />;
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {isOffline && (
+        <div className="bg-destructive text-destructive-foreground text-center py-2 text-xs font-medium z-[100] fixed top-0 w-full shadow-sm px-4">
+          ⚠️ You are offline. An internet connection is required to authenticate.
+        </div>
+      )}
+      {children}
+    </>
+  );
 }

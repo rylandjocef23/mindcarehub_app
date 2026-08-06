@@ -224,7 +224,7 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   A popup will appear showing all nearby Bluetooth devices with their names. 
-                  Look for "<strong className="text-foreground">Redmi Watch 5</strong>" or your watch's name in the list.
+                  "<strong className="text-foreground">Locate</strong>" your brand/model (e.g. "Redmi Watch 2 Lite") and select it to connect. If you don't see your watch, make sure it's unlocked, awake, and Bluetooth is enabled.
                 </p>
               </div>
             </div>
@@ -261,8 +261,12 @@ export function BluetoothDeviceScanner({ isOpen, onClose, onDeviceConnect, onDem
 
           {/* Error State */}
           {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-2xl p-4 mt-4">
-              <p className="text-sm text-destructive dark:text-red-400 font-medium mb-2">{error}</p>
+            <div className="bg-destructive/5 border border-destructive/20 rounded-3xl p-6 mt-4 text-center flex flex-col items-center">
+              <div className="w-14 h-14 rounded-2xl bg-destructive/10 flex items-center justify-center mb-3 -rotate-3 shadow-inner">
+                <AlertCircle className="w-7 h-7 text-destructive dark:text-red-400" />
+              </div>
+              <p className="text-sm text-destructive dark:text-red-400 font-medium mb-1">Connection Issue</p>
+              <p className="text-xs text-destructive/80 dark:text-red-400/90">{error}</p>
             </div>
           )}
 

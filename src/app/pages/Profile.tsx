@@ -70,7 +70,6 @@ export function Profile() {
   const [stats, setStats] = useState({ streak: 0, avgScore: 0, totalCheckIns: 0 });
   const [loading, setLoading] = useState(true);
   const [activeDialog, setActiveDialog] = useState<string | null>(null);
-  const [connectedDevice, setConnectedDevice] = useState<string | null>(() => localStorage.getItem('connected_device'));
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('theme') === 'dark' || 
@@ -516,20 +515,6 @@ export function Profile() {
 
           {/* Right Column */}
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="lg:col-span-7 flex flex-col gap-6">
-            {/* Smartwatch Info */}
-            <div className="bg-card rounded-3xl p-6 shadow-sm">
-              <h3 className="mb-3">Connected Device</h3>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">{connectedDevice ? connectedDevice : 'No connected devices found'}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {connectedDevice ? 'Connected and syncing' : 'Auto-detecting devices...'}
-                  </p>
-                </div>
-                <div className={`w-3 h-3 rounded-full ${connectedDevice ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
-              </div>
-            </div>
-
             {/* Menu Items */}
             <div className="bg-card rounded-3xl shadow-sm overflow-hidden">
               {menuItems.map((item) => {
@@ -674,7 +659,7 @@ export function Profile() {
               </button>
             </div>
             <div className="pt-2 text-center">
-              <p className="text-xs text-muted-foreground">Version 1.0.0</p>
+              <p className="text-xs text-muted-foreground">Version 1.1.0</p>
             </div>
             <div className="flex items-center justify-between pt-4 border-t border-border mt-4">
               <div>

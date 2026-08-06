@@ -3,7 +3,6 @@ import { HeartRateCard } from '../components/HeartRateCard';
 import { Brain, TrendingUp, ClipboardList } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
-import { projectId } from '/utils/supabase/info';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog';
 
 export function Dashboard() {
@@ -81,10 +80,6 @@ export function Dashboard() {
           localStorage.setItem('mindcare_streak', '0');
         }
       }
-    }
-
-    if (!localStorage.getItem('mindcare_today_hr')) {
-      localStorage.setItem('mindcare_today_hr', '72');
     }
 
   }, [accessToken]);

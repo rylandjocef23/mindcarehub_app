@@ -45,16 +45,8 @@ export function AdminPanel() {
       }));
       
       const pending = users.filter(u => u.role === 'pending_admin');
-      const approved = users.filter(u => u.role === 'admin' || u.email === 'rylandjocef21@gmail.com');
+      const approved = users.filter(u => u.role === 'admin' || (u.email && u.email.toLowerCase() === '202411435@gordoncollege.edu.ph'));
       
-      if (!approved.some(u => u.email === 'rylandjocef21@gmail.com')) {
-        approved.unshift({
-          id: 'system-owner-default',
-          name: 'Ryland',
-          email: 'rylandjocef21@gmail.com',
-          requestDate: 'System Default'
-        });
-      }
       console.log(`Found ${pending.length} pending_admin users.`);
       
       setAllUsersDebug(users);
@@ -199,12 +191,12 @@ export function AdminPanel() {
                     <p className="font-medium">{admin.name}</p>
                     <p className="text-sm text-muted-foreground">{admin.email}</p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {admin.email === 'rylandjocef21@gmail.com' ? 'System Owner (Admin)' : 'Approved Admin'}
+                      {admin.email.toLowerCase() === '202411435@gordoncollege.edu.ph' ? 'System Owner (Admin)' : 'Approved Admin'}
                     </p>
                   </div>
                 </div>
                 
-                {user?.isAdmin && admin.email !== 'rylandjocef21@gmail.com' ? (
+                {user?.isAdmin && admin.email.toLowerCase() !== '202411435@gordoncollege.edu.ph' ? (
                   <div className="flex items-center gap-2 sm:w-auto w-full">
                     <button 
                       onClick={() => handleReject(admin.id)}
